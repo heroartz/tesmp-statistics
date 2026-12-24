@@ -1,13 +1,35 @@
 # TESMP Statistics Discord Bot
 
-`tesmp.net` Minecraft sunucusundaki anlık oyuncu sayısını Discord bot durumunda gösteren ve temel slash komutlarını barındıran TypeScript tabanlı Discord botu.
+`tesmp.net` Minecraft sunucusundaki canlı verileri Discord'a taşıyan TypeScript tabanlı Discord botu.
 
-## Özellikler
+## Özellikler & Komutlar
 
-- **Canlı Oyuncu Sayısı Durumu:** `tesmp.net` sunucusundaki anlık oyuncu sayısını belirli aralıklarla çekip botun durumunda (`İzliyor: 431 oyuncu • tesmp.net`) gösterir.
-- **Yedekli API Desteği:** Öncelikli olarak `api.mcstatus.io`, erişim sorunu olursa yedek olarak `api.mcsrvstat.us` kullanır.
-- **`/ping` Komutu:** Bot gecikmesi (roundtrip) ve Discord WebSocket API ping değerini embed olarak gösterir.
-- **Genişletilebilir Yapı:** Yeni komutlar `src/commands/` altına, yeni servisler `src/services/` altına eklenebilir.
+- **Canlı Bot Durumu:** `tesmp.net/api/v1/server-status` üzerinden anlık oyuncu sayısını çekip botun durumunda (`İzliyor: 108 oyuncu • tesmp.net`) gösterir (erişim sorunu olursa `mcstatus.io` ve `mcsrvstat.us` yedeklerine düşer).
+- **`/oyuncu <isim>`:** Canlı otomatik tamamlama (autocomplete) ile oyuncu profili, rütbe, takım, oyun süresi, PvP istatistikleri (öldürme, ölüm, KDR), mob/blok istatistikleri, 3D kafa görseli ve (site ayarında açıksa) bakiye/shard bilgisi.
+- **`/skin <isim> [gorunum]`:** Canlı autocomplete ile oyuncunun 3D tam vücut veya 3D kafa skin görseli.
+- **`/sunucu`:** Canlı toplam oyuncu sayısı, alt sunucu dağılımı (`Lobi`, `Nether`, `Overworld 1-4`), Java sürümü ve Discord topluluk istatistikleri.
+- **`/satinalimlar [tur] [adet]`:** Mağazadaki son satın alımlar (Rütbe, Kasa Anahtarı, Shard filtreli).
+- **`/market`:** TeSMP mağazasındaki öne çıkan ürünler ve güncel fiyatlar.
+- **`/guncellemeler [kategori] [adet]`:** Son güncelleme notları veya blog rehberleri.
+- **`/kurallar`:** Sunucu kuralları.
+- **`/modlar`:** Yasaklı ve izin verilen Minecraft modları.
+- **`/oyunkomutlari [kategori] [ara]`:** Tüm oyun içi komutlar (kategori filtreli ve aramalı).
+- **`/ping`:** Bot ve Discord API WebSocket gecikmesi.
+
+## Kullanılan `tesmp.net` Public Uç Noktaları
+
+| Uç Nokta | Açıklama |
+| --- | --- |
+| `GET /api/v1/server-status` | Canlı oyuncu sayısı, Java sürümü ve alt sunucu dağılımı |
+| `GET /api/v1/players?q=<isim>` | Oyuncu arama / otomatik tamamlama |
+| `GET /api/v1/players/<isim>` | Oyuncu profili ve oyun içi istatistikler |
+| `GET /kafa/<isim>/<boyut>?view=head\|body` | Oyuncu 3D kafa / tam vücut görseli (`image/png`) |
+| `GET /__data.json` | Discord topluluk sayıları ve son mağaza satın alımları |
+| `GET /kesfet/__data.json` | Mağazada öne çıkan ürünler ve fiyatlar |
+| `GET /api/v1/posts?category=guncelleme\|blog` | Güncelleme notları ve blog yazıları |
+| `GET /api/v1/posts/yasakli-modlar` | Yasaklı ve izin verilen mod rehberi |
+| `GET /api/v1/pages/oyun-kurallari` | Sunucu kuralları |
+| `GET /api/v1/pages/komutlar` | Oyun içi komut listesi |
 
 ## Kurulum
 
@@ -23,32 +45,13 @@
    MC_SERVER_HOST=tesmp.net
    STATUS_UPDATE_INTERVAL_MS=60000
    ```
-   > **Not:** `DISCORD_GUILD_ID` doldurursanız slash komutları anında o sunucuda görünür. Boş bırakırsanız global olarak kaydedilir (Discord tarafında görünmesi birkaç dakika sürebilir).
 
 3. Botu çalıştırın:
-   - Geliştirme modu (dosya değişikliklerinde otomatik yeniden başlatır):
+   - Production (otomatik derler ve başlatır):
+     ```bash
+     npm start
+     ```
+   - Geliştirme modu:
      ```bash
      npm run dev
      ```
-   - Production derleme ve çalıştırma:
-     ```bash
-     npm run build
-     npm start
-     ```
-
-## Proje Yapısı
-
-```text
-src/
-├── config.ts               # .env yapılandırma ve doğrulama
-├── index.ts                # Bot giriş noktası ve komut kaydı
-├── types/
-│   └── command.ts          # Slash komut arayüzü
-├── commands/
-│   ├── index.ts            # Komut kayıt listesi
-│   └── ping.ts             # /ping komutu
-├── services/
-│   └── minecraft.ts        # Minecraft sunucu durumu servisi
-└── tasks/
-    └── statusUpdater.ts    # Periyodik bot durumu güncelleyici
-```

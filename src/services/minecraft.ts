@@ -1,10 +1,12 @@
+import { fetchTesmpServerStatus } from './tesmp.js';
+
 export interface MinecraftServerStatus {
   online: boolean;
   host: string;
   playersOnline: number;
   playersMax: number;
   version?: string;
-  source: 'mcstatus.io' | 'mcsrvstat.us';
+  source: 'tesmp.net' | 'mcstatus.io' | 'mcsrvstat.us';
 }
 
 interface McStatusIoResponse {
@@ -82,18 +84,43 @@ async function fetchFromMcSrvStat(host: string): Promise<MinecraftServerStatus> 
   };
 }
 
+function isTesmpHost(host: string): boolean {
+  const normalized = host.trim().toLowerCase();
+  return normalized === 'tesmp.net' || normalized === 'play.tesmp.net';
+}
+
 /**
  * Fetches live player count and online status for a Java Minecraft server.
- * Uses mcstatus.io as primary source and falls back to mcsrvstat.us on failure.
+ * For tesmp.net, uses the official /api/v1/server-status endpoint first,
+ * falling back to mcstatus.io and mcsrvstat.us on error.
  */
 export async function fetchMinecraftServerStatus(
   host: string
 ): Promise<MinecraftServerStatus> {
+  if (isTesmpHost(host)) {
+    try {
+      const status = await fetchTesmpServerStatus();
+      return {
+        online: status.live,
+        host,
+        playersOnline: status.online,
+        playersMax: 0,
+        version: status.java_version,
+        source: 'tesmp.net',
+      };
+    } catch (tesmpError) {
+      console.warn(
+        '[Minecraft] tesmp.net API isteği başarısız, mcstatus.io deneniyor:',
+        tesmpError instanceof Error ? tesmpError.message : tesmpError
+      );
+    }
+  }
+
   try {
     return await fetchFromMcStatusIo(host);
   } catch (primaryError) {
     console.warn(
-      `[Minecraft] mcstatus.io isteği başarısız, yedek API deneniyor:`,
+      '[Minecraft] mcstatus.io isteği başarısız, yedek API deneniyor:',
       primaryError instanceof Error ? primaryError.message : primaryError
     );
 
