@@ -20,6 +20,7 @@ import {
   px,
   setMcFont,
   truncateText,
+  wrapText,
   type Sprite16,
 } from './mcCanvas.js';
 import {
@@ -27,14 +28,17 @@ import {
   type TesmpPlayerProfile,
 } from './tesmp.js';
 
-export type WrappedSlideIndex = 0 | 1 | 2 | 3;
+export type WrappedSlideIndex = 0 | 1 | 2 | 3 | 4;
 
 export const WRAPPED_SLIDE_LABELS = [
-  'Kapak',
+  'Giriş',
+  'Unvan',
   'Savaş',
   'Dünya',
   'Özet',
 ] as const;
+
+export const WRAPPED_SLIDE_COUNT = WRAPPED_SLIDE_LABELS.length;
 
 export interface WrappedArchetype {
   title: string;
@@ -165,7 +169,7 @@ export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
 }
 
 const SLIDE_WIDTH = CARD_WIDTH; // 1080 px
-const SLIDE_HEIGHT = 620; // Uniform across all 4 slides so flipping never jumps!
+const SLIDE_HEIGHT = 620; // Uniform across all 5 slides so flipping never jumps!
 
 function drawSlideFooter(
   ctx: ReturnType<typeof createMcCanvas>['ctx'],
@@ -187,7 +191,7 @@ function drawSlideFooter(
     2
   );
 
-  const pageTag = `${slideIndex + 1} / 4 · ${WRAPPED_SLIDE_LABELS[slideIndex]}`;
+  const pageTag = `${slideIndex + 1} / ${WRAPPED_SLIDE_COUNT} · ${WRAPPED_SLIDE_LABELS[slideIndex]}`;
   drawMcText(ctx, pageTag, SLIDE_WIDTH - gap, footerY, MC.textSecondary, 'right', 2);
 }
 
@@ -238,26 +242,161 @@ function drawSkinStagePanel(
     Math.ceil(ctx.measureText(bottomBadge.text).width) +
     24 +
     (bottomBadge.dotColor ? 16 : 0);
-  drawMcBadge(
-    ctx,
-    Math.round(cx - estW / 2),
-    badgeY,
-    bottomBadge.text,
-    {
-      fill: bottomBadge.fill,
-      border: bottomBadge.border,
-      textColor: bottomBadge.textColor,
-      dotColor: bottomBadge.dotColor,
-      height: badgeH,
-    }
-  );
+  drawMcBadge(ctx, Math.round(cx - estW / 2), badgeY, bottomBadge.text, {
+    fill: bottomBadge.fill,
+    border: bottomBadge.border,
+    textColor: bottomBadge.textColor,
+    dotColor: bottomBadge.dotColor,
+    height: badgeH,
+  });
 }
 
 // ============================================================================
-// Slide 1 / 4 — Kapak & Unvan
+// Slide 1 / 5 — Açılış (Giriş)
 // ============================================================================
 
-function renderCoverSlide(
+function renderIntroSlide(
+  profile: TesmpPlayerProfile,
+  stats: WrappedStats,
+  skinImage: Image | null
+): Buffer {
+  const { canvas, ctx } = createMcCanvas(SLIDE_WIDTH, SLIDE_HEIGHT);
+  drawBackground(ctx, SLIDE_WIDTH, SLIDE_HEIGHT);
+
+  const gap = px(6); // 24 px
+  const leftW = px(76); // 304 px
+  const rightX = gap + leftW + gap; // 352 px
+  const rightW = SLIDE_WIDTH - rightX - gap; // 704 px
+  const panelsBottom = SLIDE_HEIGHT - gap - FONT_SIZE.label - gap;
+
+  const hasRank = Boolean(profile.rank);
+  drawSkinStagePanel(ctx, skinImage, gap, gap, leftW, panelsBottom - gap, {
+    text: profile.rank ?? 'Oyuncu',
+    fill: hasRank ? MC.goldBg : MC.bg,
+    border: hasRank ? MC.gold : MC.bevelLight,
+    textColor: hasRank ? MC.gold : MC.textSecondary,
+  });
+
+  // Top Header: TeSMP Wrapped + tesmp.net
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  ctx.textBaseline = 'top';
+  drawMcText(ctx, 'tesmp.net', rightX + rightW, gap + 10, MC.gold, 'right', 2);
+
+  setMcFont(ctx, FONT_SIZE.hero, 700);
+  drawMcText(ctx, 'TeSMP Wrapped', rightX, gap, MC.gold, 'left', 4);
+
+  // Panel 1: Welcome Hero Block
+  const p1Y = gap + FONT_SIZE.hero + gap;
+  const p1H = px(68); // 272 px
+  drawBevelPanel(ctx, rightX, p1Y, rightW, p1H);
+
+  const innerX = rightX + px(7);
+  const innerW = rightW - px(14);
+
+  setMcFont(ctx, FONT_SIZE.value, 400);
+  ctx.textBaseline = 'top';
+  drawMcText(ctx, 'Hoş geldin,', innerX, p1Y + px(7), MC.textSecondary, 'left', 3);
+
+  setMcFont(ctx, FONT_SIZE.hero, 700);
+  drawMcText(
+    ctx,
+    truncateText(ctx, profile.name, innerW),
+    innerX,
+    p1Y + px(7) + 40,
+    MC.text,
+    'left',
+    4
+  );
+
+  // Journey intro copy (wrapped cleanly)
+  const introLine = `${formatDateTr(profile.first_seen_at)} tarihinden beri TeSMP dünyasındasın. Şimdiye kadar yaptığın tüm savaşları, kazdığın blokları ve maceranı özetledik.`;
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  const wrappedIntro = wrapText(ctx, introLine, innerW, 3);
+  wrappedIntro.forEach((line, li) => {
+    drawMcText(
+      ctx,
+      line,
+      innerX,
+      p1Y + px(7) + 104 + li * 28,
+      MC.textSecondary,
+      'left',
+      2
+    );
+  });
+
+  if (profile.team) {
+    drawMcText(
+      ctx,
+      truncateText(ctx, `Klan: ${profile.team}`, innerW),
+      innerX,
+      p1Y + p1H - px(7) - FONT_SIZE.label,
+      MC.text,
+      'left',
+      2
+    );
+  }
+
+  // Panel 2: Opening Milestones (Sunucuda X. gün | İlk giriş)
+  const p2Y = p1Y + p1H + gap;
+  const p2H = panelsBottom - p2Y;
+  drawBevelPanel(ctx, rightX, p2Y, rightW, p2H);
+
+  const padX = px(6);
+  const colGap = px(5);
+  const colW = Math.floor((rightW - padX * 2 - colGap) / 2);
+  const slotSize = px(16); // 64 px
+  const slotY = p2Y + Math.floor((p2H - slotSize) / 2);
+
+  const introMetrics = [
+    {
+      icon: ICONS_16.clock,
+      label: 'Sunucuda geçen',
+      value: `${formatInt(stats.daysOnServer)} gün`,
+    },
+    {
+      icon: ICONS_16.book,
+      label: 'İlk giriş',
+      value: formatDateTr(profile.first_seen_at),
+    },
+  ];
+
+  introMetrics.forEach((metric, idx) => {
+    const cx = rightX + padX + idx * (colW + colGap);
+    drawSlotWithIcon(ctx, metric.icon, cx, slotY, slotSize, 3);
+    const tx = cx + slotSize + 16;
+    const tw = colW - slotSize - 16;
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'top';
+    drawMcText(
+      ctx,
+      truncateText(ctx, metric.label, tw),
+      tx,
+      slotY + 4,
+      MC.textSecondary,
+      'left',
+      2
+    );
+
+    setMcFont(ctx, FONT_SIZE.value, 700);
+    let val = metric.value;
+    if (ctx.measureText(val).width > tw) {
+      setMcFont(ctx, px(6), 700);
+      val = truncateText(ctx, val, tw);
+    }
+    drawMcText(ctx, val, tx, slotY + 32, MC.text, 'left', 3);
+  });
+
+  drawSlideFooter(ctx, 'Devam etmek için Başla butonuna tıkla.', 0);
+
+  return canvas.toBuffer('image/png');
+}
+
+// ============================================================================
+// Slide 2 / 5 — Unvan & Zaman
+// ============================================================================
+
+function renderArchetypeSlide(
   profile: TesmpPlayerProfile,
   stats: WrappedStats,
   skinImage: Image | null
@@ -311,7 +450,7 @@ function renderCoverSlide(
   setMcFont(ctx, FONT_SIZE.label, 400);
   ctx.textBaseline = 'middle';
   const subMeta = profile.team
-    ? `Klan: ${profile.team}  ·  Wrapped`
+    ? `Klan: ${profile.team}`
     : 'TeSMP Wrapped';
   drawMcText(
     ctx,
@@ -328,7 +467,7 @@ function renderCoverSlide(
   const p1H = px(44); // 176 px
   drawBevelPanel(ctx, rightX, p1Y, rightW, p1H);
 
-  const archSlot = px(20); // 80 px (4px bevel + 16px*4 = 64px icon + 4px pad)
+  const archSlot = px(20); // 80 px
   const archSlotX = rightX + px(7);
   const archSlotY = p1Y + Math.floor((p1H - archSlot) / 2);
   drawSlotWithIcon(ctx, stats.archetype.icon, archSlotX, archSlotY, archSlot, 4);
@@ -362,7 +501,7 @@ function renderCoverSlide(
     2
   );
 
-  // Panel 2: Time Summary (2 columns: Oyun süresi | Günlük ortalama)
+  // Panel 2: Time Summary (2 columns: Toplam süre | Günlük ortalama)
   const p2Y = p1Y + p1H + gap;
   const p2H = panelsBottom - p2Y;
   drawBevelPanel(ctx, rightX, p2Y, rightW, p2H);
@@ -408,14 +547,14 @@ function renderCoverSlide(
   drawSlideFooter(
     ctx,
     `İlk giriş: ${formatDateTr(profile.first_seen_at)}  ·  Sunucuda ${formatInt(stats.daysOnServer)}. gün`,
-    0
+    1
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// Slide 2 / 4 — Savaş & PvP
+// Slide 3 / 5 — Savaş & PvP
 // ============================================================================
 
 function renderCombatSlide(
@@ -429,11 +568,9 @@ function renderCombatSlide(
   const contentW = SLIDE_WIDTH - gap * 2;
   const panelsBottom = SLIDE_HEIGHT - gap - FONT_SIZE.label - gap;
 
-  // Header
-  const brand = 'tesmp.net';
   setMcFont(ctx, FONT_SIZE.label, 700);
   ctx.textBaseline = 'top';
-  drawMcText(ctx, brand, SLIDE_WIDTH - gap, gap + 10, MC.gold, 'right', 2);
+  drawMcText(ctx, 'tesmp.net', SLIDE_WIDTH - gap, gap + 10, MC.gold, 'right', 2);
 
   setMcFont(ctx, FONT_SIZE.hero, 700);
   drawMcText(ctx, 'Savaş özeti', gap, gap, MC.text, 'left', 4);
@@ -502,7 +639,7 @@ function renderCombatSlide(
     drawMcText(ctx, val, cx, p1Y + px(7) + pvpSlot + 20, item.color, 'left', 4);
   });
 
-  // Panel 2: PvE & Tempo (Mob öldürme | Saat başına mob)
+  // Panel 2: PvE & Tempo
   const p2Y = p1Y + p1H + gap;
   const p2H = panelsBottom - p2Y;
   drawBevelPanel(ctx, gap, p2Y, contentW, p2H);
@@ -544,13 +681,13 @@ function renderCombatSlide(
     drawMcText(ctx, val, tx, slotY + 26, MC.text, 'left', 4);
   });
 
-  drawSlideFooter(ctx, stats.combatNote, 1);
+  drawSlideFooter(ctx, stats.combatNote, 2);
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// Slide 3 / 4 — Dünya & Emek
+// Slide 4 / 5 — Dünya & Emek
 // ============================================================================
 
 function renderWorldSlide(
@@ -564,7 +701,6 @@ function renderWorldSlide(
   const contentW = SLIDE_WIDTH - gap * 2;
   const panelsBottom = SLIDE_HEIGHT - gap - FONT_SIZE.label - gap;
 
-  // Header
   setMcFont(ctx, FONT_SIZE.label, 700);
   ctx.textBaseline = 'top';
   drawMcText(ctx, 'tesmp.net', SLIDE_WIDTH - gap, gap + 10, MC.gold, 'right', 2);
@@ -579,7 +715,7 @@ function renderWorldSlide(
     : profile.name;
   drawMcText(ctx, subText, gap, subY, MC.textSecondary, 'left', 2);
 
-  // Panel 1: Kırılan blok & Koyulan blok with real stack / shulker equivalents
+  // Panel 1: Kırılan blok & Koyulan blok
   const p1Y = subY + FONT_SIZE.label + gap;
   const p1H = px(52); // 208 px
   drawBevelPanel(ctx, gap, p1Y, contentW, p1H);
@@ -642,7 +778,7 @@ function renderWorldSlide(
     );
   });
 
-  // Panel 2: Tempo (Saat başına blok | Toplam blok işlemi)
+  // Panel 2: Tempo
   const p2Y = p1Y + p1H + gap;
   const p2H = panelsBottom - p2Y;
   drawBevelPanel(ctx, gap, p2Y, contentW, p2H);
@@ -687,14 +823,14 @@ function renderWorldSlide(
   drawSlideFooter(
     ctx,
     `Sunucuda ${formatInt(stats.daysOnServer)} gün  ·  Günlük ortalama ${formatPlaytime(stats.dailyAvgSeconds)}`,
-    2
+    3
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// Slide 4 / 4 — Paylaşılabilir Özet Kartı
+// Slide 5 / 5 — Paylaşılabilir Özet Kartı
 // ============================================================================
 
 function renderSummarySlide(
@@ -830,7 +966,7 @@ function renderSummarySlide(
     drawMcText(ctx, val, tx, sy + 30, item.color, 'left', 3);
   });
 
-  // Panel 2: Bottom Highlights (Günlük ortalama | Öldürme / Shulker)
+  // Panel 2: Bottom Highlights
   const p2Y = p1Y + p1H + gap;
   const p2H = panelsBottom - p2Y;
   drawBevelPanel(ctx, rightX, p2Y, rightW, p2H);
@@ -874,22 +1010,23 @@ function renderSummarySlide(
   const footerLeft = profile.online
     ? `İlk giriş: ${formatDateTr(profile.first_seen_at)}`
     : `İlk giriş: ${formatDateTr(profile.first_seen_at)}  ·  Son görülme: ${formatRelativeTr(profile.last_seen_at)}`;
-  drawSlideFooter(ctx, footerLeft, 3);
+  drawSlideFooter(ctx, footerLeft, 4);
 
   return canvas.toBuffer('image/png');
 }
 
 /**
- * Renders all 4 Wrapped slides once so interactive Prev/Next switching in Discord is instant.
+ * Renders all 5 Wrapped slides once so interactive Prev/Next switching in Discord is instant.
  */
 export async function renderWrappedSlides(
   profile: TesmpPlayerProfile
-): Promise<[Buffer, Buffer, Buffer, Buffer]> {
+): Promise<[Buffer, Buffer, Buffer, Buffer, Buffer]> {
   const stats = computeWrappedStats(profile);
   const skinImage = await loadRemoteImage(getPlayerBodyUrl(profile.name, 256));
 
   return [
-    renderCoverSlide(profile, stats, skinImage),
+    renderIntroSlide(profile, stats, skinImage),
+    renderArchetypeSlide(profile, stats, skinImage),
     renderCombatSlide(profile, stats),
     renderWorldSlide(profile, stats),
     renderSummarySlide(profile, stats, skinImage),
