@@ -1,0 +1,897 @@
+import type { Image } from '@napi-rs/canvas';
+import {
+  CARD_WIDTH,
+  FONT_SIZE,
+  ICONS_16,
+  MC,
+  createMcCanvas,
+  drawBackground,
+  drawBevelPanel,
+  drawMcBadge,
+  drawMcText,
+  drawSlotWithIcon,
+  drawTwoStepPixelPodium,
+  formatDateTr,
+  formatDecimal,
+  formatInt,
+  formatPlaytime,
+  formatRelativeTr,
+  loadRemoteImage,
+  px,
+  setMcFont,
+  truncateText,
+  type Sprite16,
+} from './mcCanvas.js';
+import {
+  getPlayerBodyUrl,
+  type TesmpPlayerProfile,
+} from './tesmp.js';
+
+export type WrappedSlideIndex = 0 | 1 | 2 | 3;
+
+export const WRAPPED_SLIDE_LABELS = [
+  'Kapak',
+  'Savaş',
+  'Dünya',
+  'Özet',
+] as const;
+
+export interface WrappedArchetype {
+  title: string;
+  tagline: string;
+  icon: Sprite16;
+}
+
+export interface WrappedStats {
+  daysOnServer: number;
+  dailyAvgSeconds: number;
+  totalBlocks: number;
+  blocksPerHour: number;
+  brokenStacks: number;
+  brokenShulkers: number;
+  placedStacks: number;
+  mobsPerHour: number;
+  computedKdr: number;
+  archetype: WrappedArchetype;
+  combatNote: string;
+}
+
+export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
+  const firstMs = Date.parse(profile.first_seen_at);
+  const elapsedMs = Number.isNaN(firstMs)
+    ? 86_400_000
+    : Math.max(86_400_000, Date.now() - firstMs);
+  const daysOnServer = Math.max(1, Math.ceil(elapsedMs / 86_400_000));
+  const dailyAvgSeconds = Math.round(profile.playtime_seconds / daysOnServer);
+
+  const totalHours = profile.playtime_seconds / 3600;
+  const totalBlocks = profile.blocks_broken + profile.blocks_placed;
+  const blocksPerHour =
+    totalHours >= 0.1 ? Math.round(totalBlocks / totalHours) : 0;
+  const brokenStacks = Math.floor(profile.blocks_broken / 64);
+  const brokenShulkers = Math.floor(profile.blocks_broken / 1728);
+  const placedStacks = Math.floor(profile.blocks_placed / 64);
+  const mobsPerHour = totalHours >= 0.1 ? profile.mobs_killed / totalHours : 0;
+  const computedKdr = profile.deaths === 0 ? profile.kills : profile.kdr;
+
+  let archetype: WrappedArchetype;
+  if (profile.kills >= 20 && computedKdr >= 2) {
+    archetype = {
+      title: 'PvP Ustası',
+      tagline: 'Arenadan zaferle çıkan keskin kılıç.',
+      icon: ICONS_16.sword,
+    };
+  } else if (profile.kills >= 15) {
+    archetype = {
+      title: 'Savaşçı',
+      tagline: 'Mücadeleden geri adım atmıyor.',
+      icon: ICONS_16.sword,
+    };
+  } else if (profile.blocks_broken >= 100_000) {
+    archetype = {
+      title: 'Derin Madenci',
+      tagline: 'Kazması durmadan dünyayı şekillendiriyor.',
+      icon: ICONS_16.pickaxe,
+    };
+  } else if (
+    profile.blocks_placed >= 15_000 &&
+    profile.blocks_placed >= profile.blocks_broken * 0.35
+  ) {
+    archetype = {
+      title: 'Usta Mimar',
+      tagline: 'Blok blok kendi mirasını inşa ediyor.',
+      icon: ICONS_16.grass,
+    };
+  } else if (profile.mobs_killed >= 2_500) {
+    archetype = {
+      title: 'Canavar Avcısı',
+      tagline: 'Gecenin yaratıklarına göz açtırmıyor.',
+      icon: ICONS_16.creeper,
+    };
+  } else if (profile.blocks_broken >= 25_000) {
+    archetype = {
+      title: 'Madenci',
+      tagline: 'Maden tünellerinin vazgeçilmez ismi.',
+      icon: ICONS_16.pickaxe,
+    };
+  } else if (profile.playtime_seconds >= 3 * 86_400) {
+    archetype = {
+      title: 'TeSMP Müdavimi',
+      tagline: 'Sunucunun sadık ve deneyimli oyuncusu.',
+      icon: ICONS_16.clock,
+    };
+  } else if (profile.playtime_seconds >= 12 * 3_600) {
+    archetype = {
+      title: 'Maceracı',
+      tagline: 'TeSMP dünyasında kendi yolunu çiziyor.',
+      icon: ICONS_16.star,
+    };
+  } else {
+    archetype = {
+      title: 'Yeni Kaşif',
+      tagline: 'TeSMP yolculuğuna yeni adım attı.',
+      icon: ICONS_16.book,
+    };
+  }
+
+  let combatNote: string;
+  if (profile.kills === 0 && profile.deaths === 0) {
+    combatNote = 'Henüz PvP savaşına girmedi.';
+  } else if (profile.deaths === 0 && profile.kills > 0) {
+    combatNote = 'Hiç ölmeden tüm savaşlardan sağ çıktı.';
+  } else if (computedKdr >= 2) {
+    combatNote = 'Savaş alanında net üstünlük kurdu.';
+  } else if (computedKdr >= 1) {
+    combatNote = 'Dengeli ve istikrarlı bir savaş performansı.';
+  } else if (profile.kills === 0) {
+    combatNote = 'Savaş yerine hayatta kalmaya odaklandı.';
+  } else {
+    combatNote = 'Zorlu çarpışmalarda tecrübe kazandı.';
+  }
+
+  return {
+    daysOnServer,
+    dailyAvgSeconds,
+    totalBlocks,
+    blocksPerHour,
+    brokenStacks,
+    brokenShulkers,
+    placedStacks,
+    mobsPerHour,
+    computedKdr,
+    archetype,
+    combatNote,
+  };
+}
+
+const SLIDE_WIDTH = CARD_WIDTH; // 1080 px
+const SLIDE_HEIGHT = 620; // Uniform across all 4 slides so flipping never jumps!
+
+function drawSlideFooter(
+  ctx: ReturnType<typeof createMcCanvas>['ctx'],
+  leftText: string,
+  slideIndex: WrappedSlideIndex
+): void {
+  const gap = px(6); // 24 px
+  const footerY = SLIDE_HEIGHT - gap - FONT_SIZE.label;
+
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  ctx.textBaseline = 'top';
+  drawMcText(
+    ctx,
+    truncateText(ctx, leftText, SLIDE_WIDTH - gap * 2 - 220),
+    gap,
+    footerY,
+    MC.textSecondary,
+    'left',
+    2
+  );
+
+  const pageTag = `${slideIndex + 1} / 4 · ${WRAPPED_SLIDE_LABELS[slideIndex]}`;
+  drawMcText(ctx, pageTag, SLIDE_WIDTH - gap, footerY, MC.textSecondary, 'right', 2);
+}
+
+function drawSkinStagePanel(
+  ctx: ReturnType<typeof createMcCanvas>['ctx'],
+  skinImage: Image | null,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  bottomBadge: {
+    text: string;
+    fill: string;
+    border: string;
+    textColor: string;
+    dotColor?: string;
+  }
+): void {
+  drawBevelPanel(ctx, x, y, w, h);
+
+  const cx = x + Math.floor(w / 2);
+  const badgeH = 36;
+  const badgeY = y + h - px(6) - badgeH;
+
+  const availTop = y + px(5);
+  const availBottom = badgeY - px(4);
+  const availH = availBottom - availTop;
+
+  const podiumScale = 0.92;
+  const podiumBottomOffset = Math.round(116 * podiumScale);
+  const skinH = Math.min(340, availH - podiumBottomOffset - 8);
+  const totalAssemblyH = skinH - 14 + podiumBottomOffset;
+  const assemblyTopY = availTop + Math.floor((availH - totalAssemblyH) / 2);
+  const podiumTopCy = assemblyTopY + skinH - 14;
+
+  drawTwoStepPixelPodium(ctx, cx, podiumTopCy, podiumScale);
+
+  if (skinImage) {
+    const drawW = Math.round(skinH * (skinImage.width / skinImage.height));
+    const skinX = Math.round(cx - drawW / 2);
+    const skinY = Math.round(podiumTopCy + 14 - skinH);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(skinImage, skinX, skinY, drawW, skinH);
+  }
+
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  const estW =
+    Math.ceil(ctx.measureText(bottomBadge.text).width) +
+    24 +
+    (bottomBadge.dotColor ? 16 : 0);
+  drawMcBadge(
+    ctx,
+    Math.round(cx - estW / 2),
+    badgeY,
+    bottomBadge.text,
+    {
+      fill: bottomBadge.fill,
+      border: bottomBadge.border,
+      textColor: bottomBadge.textColor,
+      dotColor: bottomBadge.dotColor,
+      height: badgeH,
+    }
+  );
+}
+
+// ============================================================================
+// Slide 1 / 4 — Kapak & Unvan
+// ============================================================================
+
+function renderCoverSlide(
+  profile: TesmpPlayerProfile,
+  stats: WrappedStats,
+  skinImage: Image | null
+): Buffer {
+  const { canvas, ctx } = createMcCanvas(SLIDE_WIDTH, SLIDE_HEIGHT);
+  drawBackground(ctx, SLIDE_WIDTH, SLIDE_HEIGHT);
+
+  const gap = px(6); // 24 px
+  const leftW = px(76); // 304 px
+  const rightX = gap + leftW + gap; // 352 px
+  const rightW = SLIDE_WIDTH - rightX - gap; // 704 px
+  const panelsBottom = SLIDE_HEIGHT - gap - FONT_SIZE.label - gap;
+
+  drawSkinStagePanel(ctx, skinImage, gap, gap, leftW, panelsBottom - gap, {
+    text: profile.online ? 'Çevrimiçi' : 'Çevrimdışı',
+    fill: profile.online ? MC.greenBg : MC.bg,
+    border: profile.online ? MC.green : MC.bevelLight,
+    textColor: profile.online ? MC.green : MC.textSecondary,
+    dotColor: profile.online ? MC.green : MC.textSecondary,
+  });
+
+  // Header
+  const brand = 'tesmp.net';
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  ctx.textBaseline = 'top';
+  const brandW = Math.ceil(ctx.measureText(brand).width);
+  drawMcText(ctx, brand, rightX + rightW, gap + 10, MC.gold, 'right', 2);
+
+  setMcFont(ctx, FONT_SIZE.hero, 700);
+  drawMcText(
+    ctx,
+    truncateText(ctx, profile.name, rightW - brandW - 20),
+    rightX,
+    gap,
+    MC.text,
+    'left',
+    4
+  );
+
+  const badgeY = gap + FONT_SIZE.hero + 12;
+  let tagX = rightX;
+  const hasRank = Boolean(profile.rank);
+  tagX +=
+    drawMcBadge(ctx, tagX, badgeY, profile.rank ?? 'Oyuncu', {
+      fill: hasRank ? MC.goldBg : MC.panel,
+      border: hasRank ? MC.gold : MC.bevelLight,
+      textColor: hasRank ? MC.gold : MC.textSecondary,
+      height: 36,
+    }) + 16;
+
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  ctx.textBaseline = 'middle';
+  const subMeta = profile.team
+    ? `Klan: ${profile.team}  ·  Wrapped`
+    : 'TeSMP Wrapped';
+  drawMcText(
+    ctx,
+    truncateText(ctx, subMeta, rightX + rightW - tagX),
+    tagX,
+    badgeY + 19,
+    MC.textSecondary,
+    'left',
+    2
+  );
+
+  // Panel 1: Archetype Showcase
+  const p1Y = badgeY + 36 + gap;
+  const p1H = px(44); // 176 px
+  drawBevelPanel(ctx, rightX, p1Y, rightW, p1H);
+
+  const archSlot = px(20); // 80 px (4px bevel + 16px*4 = 64px icon + 4px pad)
+  const archSlotX = rightX + px(7);
+  const archSlotY = p1Y + Math.floor((p1H - archSlot) / 2);
+  drawSlotWithIcon(ctx, stats.archetype.icon, archSlotX, archSlotY, archSlot, 4);
+
+  const archTextX = archSlotX + archSlot + px(6);
+  const archTextW = rightX + rightW - archTextX - px(6);
+
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  ctx.textBaseline = 'top';
+  drawMcText(ctx, 'Oyuncu unvanı', archTextX, p1Y + px(7), MC.textSecondary, 'left', 2);
+
+  setMcFont(ctx, FONT_SIZE.hero, 700);
+  drawMcText(
+    ctx,
+    truncateText(ctx, stats.archetype.title, archTextW),
+    archTextX,
+    p1Y + px(7) + 28,
+    MC.gold,
+    'left',
+    4
+  );
+
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  drawMcText(
+    ctx,
+    truncateText(ctx, stats.archetype.tagline, archTextW),
+    archTextX,
+    p1Y + px(7) + 84,
+    MC.textSecondary,
+    'left',
+    2
+  );
+
+  // Panel 2: Time Summary (2 columns: Oyun süresi | Günlük ortalama)
+  const p2Y = p1Y + p1H + gap;
+  const p2H = panelsBottom - p2Y;
+  drawBevelPanel(ctx, rightX, p2Y, rightW, p2H);
+
+  const padX = px(6);
+  const colGap = px(5);
+  const colW = Math.floor((rightW - padX * 2 - colGap) / 2);
+  const slotSize = px(16); // 64 px
+  const slotY = p2Y + Math.floor((p2H - slotSize) / 2);
+
+  const timeCols = [
+    {
+      icon: ICONS_16.clock,
+      label: 'Toplam süre',
+      value: formatPlaytime(profile.playtime_seconds),
+    },
+    {
+      icon: ICONS_16.star,
+      label: 'Günlük ortalama',
+      value: formatPlaytime(stats.dailyAvgSeconds),
+    },
+  ];
+
+  timeCols.forEach((col, idx) => {
+    const cx = rightX + padX + idx * (colW + colGap);
+    drawSlotWithIcon(ctx, col.icon, cx, slotY, slotSize, 3);
+    const tx = cx + slotSize + 16;
+    const tw = colW - slotSize - 16;
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'top';
+    drawMcText(ctx, truncateText(ctx, col.label, tw), tx, slotY + 4, MC.textSecondary, 'left', 2);
+
+    setMcFont(ctx, FONT_SIZE.value, 700);
+    let val = col.value;
+    if (ctx.measureText(val).width > tw) {
+      setMcFont(ctx, px(6), 700);
+      val = truncateText(ctx, val, tw);
+    }
+    drawMcText(ctx, val, tx, slotY + 32, MC.text, 'left', 3);
+  });
+
+  drawSlideFooter(
+    ctx,
+    `İlk giriş: ${formatDateTr(profile.first_seen_at)}  ·  Sunucuda ${formatInt(stats.daysOnServer)}. gün`,
+    0
+  );
+
+  return canvas.toBuffer('image/png');
+}
+
+// ============================================================================
+// Slide 2 / 4 — Savaş & PvP
+// ============================================================================
+
+function renderCombatSlide(
+  profile: TesmpPlayerProfile,
+  stats: WrappedStats
+): Buffer {
+  const { canvas, ctx } = createMcCanvas(SLIDE_WIDTH, SLIDE_HEIGHT);
+  drawBackground(ctx, SLIDE_WIDTH, SLIDE_HEIGHT);
+
+  const gap = px(6); // 24 px
+  const contentW = SLIDE_WIDTH - gap * 2;
+  const panelsBottom = SLIDE_HEIGHT - gap - FONT_SIZE.label - gap;
+
+  // Header
+  const brand = 'tesmp.net';
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  ctx.textBaseline = 'top';
+  drawMcText(ctx, brand, SLIDE_WIDTH - gap, gap + 10, MC.gold, 'right', 2);
+
+  setMcFont(ctx, FONT_SIZE.hero, 700);
+  drawMcText(ctx, 'Savaş özeti', gap, gap, MC.text, 'left', 4);
+
+  const subY = gap + FONT_SIZE.hero + 10;
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  const subText = profile.rank
+    ? `${profile.name}  ·  ${profile.rank}`
+    : profile.name;
+  drawMcText(ctx, subText, gap, subY, MC.textSecondary, 'left', 2);
+
+  // Panel 1: PvP Big 3 (Öldürme | Ölüm | KDR)
+  const p1Y = subY + FONT_SIZE.label + gap;
+  const p1H = px(48); // 192 px
+  drawBevelPanel(ctx, gap, p1Y, contentW, p1H);
+
+  const padX = px(7);
+  const colW = Math.floor((contentW - padX * 2) / 3);
+  const kdrColor = stats.computedKdr >= 1 ? MC.green : MC.red;
+  const pvpSlot = px(14); // 56 px
+
+  const pvpItems = [
+    {
+      icon: ICONS_16.sword,
+      label: 'Öldürme',
+      value: formatInt(profile.kills),
+      color: MC.text,
+    },
+    {
+      icon: ICONS_16.skull,
+      label: 'Ölüm',
+      value: formatInt(profile.deaths),
+      color: MC.text,
+    },
+    {
+      icon: ICONS_16.star,
+      label: 'KDR',
+      value: formatDecimal(stats.computedKdr, 2),
+      color: kdrColor,
+    },
+  ];
+
+  pvpItems.forEach((item, idx) => {
+    const cx = gap + padX + idx * colW;
+    drawSlotWithIcon(ctx, item.icon, cx, p1Y + px(7), pvpSlot, 2);
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'middle';
+    drawMcText(
+      ctx,
+      item.label,
+      cx + pvpSlot + 16,
+      p1Y + px(7) + Math.floor(pvpSlot / 2) + 1,
+      MC.textSecondary,
+      'left',
+      2
+    );
+
+    setMcFont(ctx, FONT_SIZE.hero, 700);
+    ctx.textBaseline = 'top';
+    let val = item.value;
+    if (ctx.measureText(val).width > colW - 20) {
+      setMcFont(ctx, px(8), 700);
+      val = truncateText(ctx, val, colW - 20);
+    }
+    drawMcText(ctx, val, cx, p1Y + px(7) + pvpSlot + 20, item.color, 'left', 4);
+  });
+
+  // Panel 2: PvE & Tempo (Mob öldürme | Saat başına mob)
+  const p2Y = p1Y + p1H + gap;
+  const p2H = panelsBottom - p2Y;
+  drawBevelPanel(ctx, gap, p2Y, contentW, p2H);
+
+  const halfGap = px(7);
+  const halfW = Math.floor((contentW - padX * 2 - halfGap) / 2);
+  const slot64 = px(16); // 64 px
+  const slotY = p2Y + Math.floor((p2H - slot64) / 2);
+
+  const pveItems = [
+    {
+      icon: ICONS_16.creeper,
+      label: 'Mob öldürme',
+      value: formatInt(profile.mobs_killed),
+    },
+    {
+      icon: ICONS_16.clock,
+      label: 'Saat başına mob',
+      value: `${formatDecimal(stats.mobsPerHour, 1)} / sa`,
+    },
+  ];
+
+  pveItems.forEach((item, idx) => {
+    const cx = gap + padX + idx * (halfW + halfGap);
+    drawSlotWithIcon(ctx, item.icon, cx, slotY, slot64, 3);
+    const tx = cx + slot64 + 20;
+    const tw = halfW - slot64 - 20;
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'top';
+    drawMcText(ctx, item.label, tx, slotY, MC.textSecondary, 'left', 2);
+
+    setMcFont(ctx, FONT_SIZE.hero, 700);
+    let val = item.value;
+    if (ctx.measureText(val).width > tw) {
+      setMcFont(ctx, FONT_SIZE.value, 700);
+      val = truncateText(ctx, val, tw);
+    }
+    drawMcText(ctx, val, tx, slotY + 26, MC.text, 'left', 4);
+  });
+
+  drawSlideFooter(ctx, stats.combatNote, 1);
+
+  return canvas.toBuffer('image/png');
+}
+
+// ============================================================================
+// Slide 3 / 4 — Dünya & Emek
+// ============================================================================
+
+function renderWorldSlide(
+  profile: TesmpPlayerProfile,
+  stats: WrappedStats
+): Buffer {
+  const { canvas, ctx } = createMcCanvas(SLIDE_WIDTH, SLIDE_HEIGHT);
+  drawBackground(ctx, SLIDE_WIDTH, SLIDE_HEIGHT);
+
+  const gap = px(6); // 24 px
+  const contentW = SLIDE_WIDTH - gap * 2;
+  const panelsBottom = SLIDE_HEIGHT - gap - FONT_SIZE.label - gap;
+
+  // Header
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  ctx.textBaseline = 'top';
+  drawMcText(ctx, 'tesmp.net', SLIDE_WIDTH - gap, gap + 10, MC.gold, 'right', 2);
+
+  setMcFont(ctx, FONT_SIZE.hero, 700);
+  drawMcText(ctx, 'Dünya ve emek', gap, gap, MC.text, 'left', 4);
+
+  const subY = gap + FONT_SIZE.hero + 10;
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  const subText = profile.rank
+    ? `${profile.name}  ·  ${profile.rank}`
+    : profile.name;
+  drawMcText(ctx, subText, gap, subY, MC.textSecondary, 'left', 2);
+
+  // Panel 1: Kırılan blok & Koyulan blok with real stack / shulker equivalents
+  const p1Y = subY + FONT_SIZE.label + gap;
+  const p1H = px(52); // 208 px
+  drawBevelPanel(ctx, gap, p1Y, contentW, p1H);
+
+  const padX = px(7);
+  const colGap = px(7);
+  const colW = Math.floor((contentW - padX * 2 - colGap) / 2);
+  const slot64 = px(16); // 64 px
+
+  const brokenMeta =
+    stats.brokenShulkers > 0
+      ? `${formatInt(stats.brokenStacks)} stack  ·  ${formatInt(stats.brokenShulkers)} shulker`
+      : `${formatInt(stats.brokenStacks)} stack`;
+  const placedMeta = `${formatInt(stats.placedStacks)} stack`;
+
+  const blockCols = [
+    {
+      icon: ICONS_16.pickaxe,
+      label: 'Kırılan blok',
+      value: formatInt(profile.blocks_broken),
+      note: brokenMeta,
+    },
+    {
+      icon: ICONS_16.grass,
+      label: 'Koyulan blok',
+      value: formatInt(profile.blocks_placed),
+      note: placedMeta,
+    },
+  ];
+
+  blockCols.forEach((col, idx) => {
+    const cx = gap + padX + idx * (colW + colGap);
+    const sy = p1Y + px(7);
+    drawSlotWithIcon(ctx, col.icon, cx, sy, slot64, 3);
+
+    const tx = cx + slot64 + 18;
+    const tw = colW - slot64 - 18;
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'top';
+    drawMcText(ctx, col.label, tx, sy + 2, MC.textSecondary, 'left', 2);
+
+    setMcFont(ctx, FONT_SIZE.hero, 700);
+    let val = col.value;
+    if (ctx.measureText(val).width > tw) {
+      setMcFont(ctx, FONT_SIZE.value, 700);
+      val = truncateText(ctx, val, tw);
+    }
+    drawMcText(ctx, val, tx, sy + 28, MC.text, 'left', 4);
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    drawMcText(
+      ctx,
+      truncateText(ctx, col.note, colW),
+      cx,
+      p1Y + p1H - px(7) - FONT_SIZE.label,
+      MC.textSecondary,
+      'left',
+      2
+    );
+  });
+
+  // Panel 2: Tempo (Saat başına blok | Toplam blok işlemi)
+  const p2Y = p1Y + p1H + gap;
+  const p2H = panelsBottom - p2Y;
+  drawBevelPanel(ctx, gap, p2Y, contentW, p2H);
+
+  const slotY = p2Y + Math.floor((p2H - slot64) / 2);
+  const tempoCols = [
+    {
+      icon: ICONS_16.clock,
+      label: 'Saat başına blok',
+      value: `${formatInt(stats.blocksPerHour)} / sa`,
+    },
+    {
+      icon: ICONS_16.emerald,
+      label: 'Toplam blok işlemi',
+      value: formatInt(stats.totalBlocks),
+    },
+  ];
+
+  tempoCols.forEach((col, idx) => {
+    const cx = gap + padX + idx * (colW + colGap);
+    drawSlotWithIcon(ctx, col.icon, cx, slotY, slot64, 3);
+
+    const tx = cx + slot64 + 18;
+    const tw = colW - slot64 - 18;
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'top';
+    drawMcText(ctx, col.label, tx, slotY + 2, MC.textSecondary, 'left', 2);
+
+    setMcFont(ctx, FONT_SIZE.value, 700);
+    drawMcText(
+      ctx,
+      truncateText(ctx, col.value, tw),
+      tx,
+      slotY + 30,
+      MC.text,
+      'left',
+      3
+    );
+  });
+
+  drawSlideFooter(
+    ctx,
+    `Sunucuda ${formatInt(stats.daysOnServer)} gün  ·  Günlük ortalama ${formatPlaytime(stats.dailyAvgSeconds)}`,
+    2
+  );
+
+  return canvas.toBuffer('image/png');
+}
+
+// ============================================================================
+// Slide 4 / 4 — Paylaşılabilir Özet Kartı
+// ============================================================================
+
+function renderSummarySlide(
+  profile: TesmpPlayerProfile,
+  stats: WrappedStats,
+  skinImage: Image | null
+): Buffer {
+  const { canvas, ctx } = createMcCanvas(SLIDE_WIDTH, SLIDE_HEIGHT);
+  drawBackground(ctx, SLIDE_WIDTH, SLIDE_HEIGHT);
+
+  const gap = px(6); // 24 px
+  const leftW = px(76); // 304 px
+  const rightX = gap + leftW + gap; // 352 px
+  const rightW = SLIDE_WIDTH - rightX - gap; // 704 px
+  const panelsBottom = SLIDE_HEIGHT - gap - FONT_SIZE.label - gap;
+
+  drawSkinStagePanel(ctx, skinImage, gap, gap, leftW, panelsBottom - gap, {
+    text: stats.archetype.title,
+    fill: MC.goldBg,
+    border: MC.gold,
+    textColor: MC.gold,
+  });
+
+  // Header
+  const brand = 'tesmp.net';
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  ctx.textBaseline = 'top';
+  const brandW = Math.ceil(ctx.measureText(brand).width);
+  drawMcText(ctx, brand, rightX + rightW, gap + 10, MC.gold, 'right', 2);
+
+  setMcFont(ctx, FONT_SIZE.hero, 700);
+  drawMcText(
+    ctx,
+    truncateText(ctx, profile.name, rightW - brandW - 20),
+    rightX,
+    gap,
+    MC.text,
+    'left',
+    4
+  );
+
+  const badgeY = gap + FONT_SIZE.hero + 12;
+  let tagX = rightX;
+  const hasRank = Boolean(profile.rank);
+  tagX +=
+    drawMcBadge(ctx, tagX, badgeY, profile.rank ?? 'Oyuncu', {
+      fill: hasRank ? MC.goldBg : MC.panel,
+      border: hasRank ? MC.gold : MC.bevelLight,
+      textColor: hasRank ? MC.gold : MC.textSecondary,
+      height: 36,
+    }) + 16;
+
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  ctx.textBaseline = 'middle';
+  const metaRight = profile.team
+    ? `Klan: ${profile.team}`
+    : 'TeSMP Wrapped Özeti';
+  drawMcText(
+    ctx,
+    truncateText(ctx, metaRight, rightX + rightW - tagX),
+    tagX,
+    badgeY + 19,
+    MC.textSecondary,
+    'left',
+    2
+  );
+
+  // Panel 1: Top 4 Headline Stats (2x2 grid)
+  const p1Y = badgeY + 36 + gap;
+  const p1H = px(58); // 232 px
+  drawBevelPanel(ctx, rightX, p1Y, rightW, p1H);
+
+  const padX = px(6);
+  const padY = px(7);
+  const colGap = px(5);
+  const colW = Math.floor((rightW - padX * 2 - colGap) / 2);
+  const rowGap = px(6);
+  const slot64 = px(16); // 64 px
+  const kdrColor = stats.computedKdr >= 1 ? MC.green : MC.red;
+
+  const summaryGrid: Array<{
+    icon: Sprite16;
+    label: string;
+    value: string;
+    color: string;
+  }> = [
+    {
+      icon: ICONS_16.clock,
+      label: 'Oyun süresi',
+      value: formatPlaytime(profile.playtime_seconds),
+      color: MC.text,
+    },
+    {
+      icon: ICONS_16.star,
+      label: 'KDR',
+      value: formatDecimal(stats.computedKdr, 2),
+      color: kdrColor,
+    },
+    {
+      icon: ICONS_16.pickaxe,
+      label: 'Kırılan blok',
+      value: formatInt(profile.blocks_broken),
+      color: MC.text,
+    },
+    {
+      icon: ICONS_16.creeper,
+      label: 'Mob öldürme',
+      value: formatInt(profile.mobs_killed),
+      color: MC.text,
+    },
+  ];
+
+  summaryGrid.forEach((item, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const sx = rightX + padX + col * (colW + colGap);
+    const sy = p1Y + padY + row * (slot64 + rowGap);
+
+    drawSlotWithIcon(ctx, item.icon, sx, sy, slot64, 3);
+    const tx = sx + slot64 + 16;
+    const tw = colW - slot64 - 16;
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'top';
+    drawMcText(ctx, item.label, tx, sy + 2, MC.textSecondary, 'left', 2);
+
+    setMcFont(ctx, FONT_SIZE.value, 700);
+    let val = item.value;
+    if (ctx.measureText(val).width > tw) {
+      setMcFont(ctx, px(6), 700);
+      val = truncateText(ctx, val, tw);
+    }
+    drawMcText(ctx, val, tx, sy + 30, item.color, 'left', 3);
+  });
+
+  // Panel 2: Bottom Highlights (Günlük ortalama | Öldürme / Shulker)
+  const p2Y = p1Y + p1H + gap;
+  const p2H = panelsBottom - p2Y;
+  drawBevelPanel(ctx, rightX, p2Y, rightW, p2H);
+
+  const slotY = p2Y + Math.floor((p2H - slot64) / 2);
+  const bottomItems = [
+    {
+      icon: ICONS_16.sword,
+      label: 'Öldürme',
+      value: formatInt(profile.kills),
+    },
+    {
+      icon: ICONS_16.grass,
+      label: stats.brokenShulkers > 0 ? 'Kırılan shulker' : 'Kırılan stack',
+      value:
+        stats.brokenShulkers > 0
+          ? `${formatInt(stats.brokenShulkers)} shulker`
+          : `${formatInt(stats.brokenStacks)} stack`,
+    },
+  ];
+
+  bottomItems.forEach((item, idx) => {
+    const cx = rightX + padX + idx * (colW + colGap);
+    drawSlotWithIcon(ctx, item.icon, cx, slotY, slot64, 3);
+    const tx = cx + slot64 + 16;
+    const tw = colW - slot64 - 16;
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'top';
+    drawMcText(ctx, item.label, tx, slotY + 2, MC.textSecondary, 'left', 2);
+
+    setMcFont(ctx, FONT_SIZE.value, 700);
+    let val = item.value;
+    if (ctx.measureText(val).width > tw) {
+      setMcFont(ctx, px(6), 700);
+      val = truncateText(ctx, val, tw);
+    }
+    drawMcText(ctx, val, tx, slotY + 30, MC.text, 'left', 3);
+  });
+
+  const footerLeft = profile.online
+    ? `İlk giriş: ${formatDateTr(profile.first_seen_at)}`
+    : `İlk giriş: ${formatDateTr(profile.first_seen_at)}  ·  Son görülme: ${formatRelativeTr(profile.last_seen_at)}`;
+  drawSlideFooter(ctx, footerLeft, 3);
+
+  return canvas.toBuffer('image/png');
+}
+
+/**
+ * Renders all 4 Wrapped slides once so interactive Prev/Next switching in Discord is instant.
+ */
+export async function renderWrappedSlides(
+  profile: TesmpPlayerProfile
+): Promise<[Buffer, Buffer, Buffer, Buffer]> {
+  const stats = computeWrappedStats(profile);
+  const skinImage = await loadRemoteImage(getPlayerBodyUrl(profile.name, 256));
+
+  return [
+    renderCoverSlide(profile, stats, skinImage),
+    renderCombatSlide(profile, stats),
+    renderWorldSlide(profile, stats),
+    renderSummarySlide(profile, stats, skinImage),
+  ];
+}

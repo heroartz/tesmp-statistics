@@ -10,6 +10,7 @@ import { pingCommand } from './ping.js';
 import { satinalimlarCommand } from './satinalimlar.js';
 import { skinCommand } from './skin.js';
 import { sunucuCommand } from './sunucu.js';
+import { wrappedCommand } from './wrapped.js';
 
 export const commandList: SlashCommand[] = [
   pingCommand,
@@ -22,6 +23,7 @@ export const commandList: SlashCommand[] = [
   modlarCommand,
   oyunkomutlariCommand,
   skinCommand,
+  wrappedCommand,
 ];
 
 export const commands = new Collection<string, SlashCommand>(

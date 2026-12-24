@@ -7,7 +7,8 @@
 Tüm slash komutları Minecraft'ın kendi oyun içi arayüzünü (envanter, tooltip, scoreboard) referans alan tutarlı piksel sistemiyle (`Monocraft`, 16×16 piksel ikonlar, `#1D1D21` / `#2B2B30` bevel'li paneller, `tr-TR` sayı biçimi) PNG kart olarak yanıt verir:
 
 - **Canlı Bot Durumu:** `tesmp.net/api/v1/server-status` üzerinden anlık oyuncu sayısını çekip botun durumunda (`İzliyor: 108 oyuncu • tesmp.net`) gösterir (erişim sorunu olursa `mcstatus.io` ve `mcsrvstat.us` yedeklerine düşer).
-- **`/oyuncu <isim>`:** Canlı autocomplete ile oyuncunun düz zeminde tam vücut skini, oyun süresi, PvP ve dünya istatistikleri kartı.
+- **`/oyuncu <isim>`:** Canlı autocomplete ile oyuncunun 2 basamaklı kaide üstünde tam vücut skini, PvP ve dünya istatistikleri kartı.
+- **`/wrapped <isim>`:** Canlı autocomplete ve Discord `Önceki / Sonraki` + sekme butonlarıyla gezilen 4 slaytlık etkileşimli **TeSMP Wrapped** (*Kapak & Unvan → Savaş → Dünya & Emek → Paylaşılabilir Özet*).
 - **`/skin <isim> [gorunum]`:** Canlı autocomplete ile oyuncunun tam vücut veya kafa görseli kartı.
 - **`/sunucu`:** Canlı toplam oyuncu sayısı, alt sunucu dağılımı (`Lobi`, `Nether`, `Overworld 1-4`), Java sürümü ve Discord topluluk kartı.
 - **`/satinalimlar [tur] [adet]`:** Oyuncu 3D kafa ikonlarıyla mağazadaki son satın alımlar kartı (`Rütbe`, `Kasa Anahtarı`, `Shard` filtreli).
