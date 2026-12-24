@@ -4,7 +4,7 @@
 
 ## Özellikler & Komutlar
 
-Tüm slash komutları tek tip koyu tasarım sistemiyle (`#09090B` zemin, `#111113` yüzeyler, `1px` ayırıcılar, başlıklarda `Pixelify Sans`, etiketlerde `Inter`, sayı ve tarihlerde `JetBrains Mono` ve 3D podyum ile) özel PNG kart olarak yanıt verir:
+Tüm slash komutları modern Mojang / Minecraft OreUI estetiğiyle (0px keskin köşeler, `#141418` / `#1C1C22` / `#25252D` deepslate yüzeyler, 2px piksel bevel derinliği, oyun içi piksel ikonlar, başlıklarda `Pixelify Sans`, sayı ve etiketlerde `JetBrains Mono` ve 3D taş podyum ile) özel PNG kart olarak yanıt verir:
 
 - **Canlı Bot Durumu:** `tesmp.net/api/v1/server-status` üzerinden anlık oyuncu sayısını çekip botun durumunda (`İzliyor: 108 oyuncu • tesmp.net`) gösterir (erişim sorunu olursa `mcstatus.io` ve `mcsrvstat.us` yedeklerine düşer).
 - **`/oyuncu <isim>`:** Canlı autocomplete ile oyuncunun 3D tam vücut skinini podyum üzerinde gösteren, Minecraft stilinde profil ve istatistik kartı.

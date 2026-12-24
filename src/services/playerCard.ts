@@ -1,24 +1,26 @@
 import type { SKRSContext2D } from '@napi-rs/canvas';
 import {
-  COLORS,
   FONTS,
-  GLYPHS,
+  ICONS,
+  ORE,
   createMcCanvas,
-  drawArchitecturalBlock,
-  drawBadge,
-  drawCardBase,
-  drawCleanFooter,
-  drawDividerH,
-  drawDividerV,
-  drawMonoGlyph,
-  drawProgressBar,
-  drawSurface,
+  drawOreBadge,
+  drawOreBase,
+  drawOreFooter,
+  drawOreGrooveH,
+  drawOreGrooveV,
+  drawOreIsometricBlock,
+  drawOrePanel,
+  drawOreXpBar,
+  drawPixelSprite,
+  drawText,
   formatDateTr,
   formatMoney,
   formatNumber,
   formatPlaytime,
   formatRelativeTr,
   loadRemoteImage,
+  measureSpacedText,
   truncateTextToWidth,
 } from './mcCanvas.js';
 import {
@@ -27,89 +29,78 @@ import {
   type TesmpPlayerProfile,
 } from './tesmp.js';
 
-export interface RankBadgeStyle {
+export interface RankTagStyle {
   label: string;
   fill: string;
   border: string;
   text: string;
-  podiumAccent: string;
 }
 
-/**
- * Low-saturation, disciplined rank badge styles (no neon borders, no glow).
- */
-export function getRankBadgeStyle(rank: string | null): RankBadgeStyle {
+export function getRankTagStyle(rank: string | null): RankTagStyle {
   const upper = (rank ?? '').trim().toLocaleUpperCase('tr-TR');
 
   if (upper.includes('KURUCU')) {
     return {
       label: rank ?? 'KURUCU',
-      fill: 'rgba(248, 113, 113, 0.12)',
-      border: 'rgba(248, 113, 113, 0.28)',
-      text: '#FCA5A5',
-      podiumAccent: 'rgba(248, 113, 113, 0.45)',
+      fill: ORE.dangerBg,
+      border: ORE.dangerBorder,
+      text: '#F29CA3',
     };
   }
   if (upper.includes('GELİŞTİRİCİ') || upper.includes('DEV')) {
     return {
       label: rank ?? 'GELİŞTİRİCİ',
-      fill: 'rgba(56, 189, 248, 0.12)',
-      border: 'rgba(56, 189, 248, 0.28)',
-      text: '#7DD3FC',
-      podiumAccent: 'rgba(56, 189, 248, 0.45)',
+      fill: '#162830',
+      border: '#2B5566',
+      text: '#8EDDF5',
     };
   }
   if (upper.includes('TE+')) {
     return {
       label: rank ?? 'TE+',
-      fill: COLORS.accentBg,
-      border: COLORS.accentBorder,
-      text: COLORS.accent,
-      podiumAccent: 'rgba(245, 196, 81, 0.55)',
+      fill: ORE.accentBg,
+      border: ORE.accentBorder,
+      text: ORE.accent,
     };
   }
   if (upper.includes('VIP+')) {
     return {
       label: rank ?? 'VIP+',
-      fill: 'rgba(192, 132, 252, 0.12)',
-      border: 'rgba(192, 132, 252, 0.28)',
-      text: '#D8B4FE',
-      podiumAccent: 'rgba(192, 132, 252, 0.42)',
+      fill: '#241B30',
+      border: '#4C3666',
+      text: '#D2B5F7',
     };
   }
   if (upper.includes('VIP')) {
     return {
       label: rank ?? 'VIP',
-      fill: COLORS.positiveBg,
-      border: COLORS.positiveBorder,
-      text: '#6EE7B7',
-      podiumAccent: 'rgba(52, 211, 153, 0.42)',
+      fill: ORE.onlineBg,
+      border: ORE.onlineBorder,
+      text: '#8CE69B',
     };
   }
   return {
     label: rank || 'OYUNCU',
-    fill: 'rgba(255, 255, 255, 0.05)',
-    border: COLORS.borderStrong,
-    text: COLORS.textSecondary,
-    podiumAccent: 'rgba(255, 255, 255, 0.22)',
+    fill: ORE.surfaceRaised,
+    border: '#3A3A47',
+    text: ORE.textSecondary,
   };
 }
 
-function drawArchitecturalPodium(
+function drawStonePodium(
   ctx: SKRSContext2D,
   cx: number,
   topCy: number,
-  topAccent: string,
   scale = 1
 ): void {
-  // Subtle ambient ground contact shadow
+  // Ground shadow directly beneath lower deepslate slab
   ctx.save();
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
   ctx.beginPath();
   ctx.ellipse(
     cx,
-    topCy + Math.round(74 * scale),
-    Math.round(118 * scale),
+    topCy + Math.round(76 * scale),
+    Math.round(120 * scale),
     Math.round(28 * scale),
     0,
     0,
@@ -118,42 +109,42 @@ function drawArchitecturalPodium(
   ctx.fill();
   ctx.restore();
 
-  // Lower plinth
-  drawArchitecturalBlock(
+  // Lower wide stone-brick plinth
+  drawOreIsometricBlock(
     ctx,
     cx,
-    topCy + Math.round(30 * scale),
-    Math.round(114 * scale),
+    topCy + Math.round(32 * scale),
+    Math.round(116 * scale),
     Math.round(52 * scale),
-    Math.round(26 * scale),
+    Math.round(28 * scale),
     {
-      top: '#18181D',
-      left: '#131317',
-      right: '#0E0E11',
-      edge: 'rgba(255, 255, 255, 0.08)',
+      top: '#26262F',
+      left: '#1D1D24',
+      right: '#15151B',
+      outline: ORE.borderDark,
     }
   );
 
-  // Upper pedestal
-  drawArchitecturalBlock(
+  // Upper carved stone podium with single restrained TeSMP Gold trim
+  drawOreIsometricBlock(
     ctx,
     cx,
     topCy,
-    Math.round(80 * scale),
-    Math.round(37 * scale),
+    Math.round(82 * scale),
+    Math.round(38 * scale),
     Math.round(34 * scale),
     {
-      top: '#202027',
-      left: '#18181E',
-      right: '#121216',
-      edge: 'rgba(255, 255, 255, 0.12)',
-      topAccent,
+      top: '#32323E',
+      left: '#262630',
+      right: '#1C1C24',
+      outline: ORE.borderDark,
+      rimAccent: ORE.accent,
     }
   );
 
-  // Boot contact shadow on top diamond
+  // Boot contact shadow on top diamond face
   ctx.save();
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.50)';
   ctx.beginPath();
   ctx.ellipse(
     cx,
@@ -172,36 +163,34 @@ export async function renderPlayerCard(
   profile: TesmpPlayerProfile
 ): Promise<Buffer> {
   const WIDTH = 1080;
-  const HEIGHT = 610;
+  const HEIGHT = 616;
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
 
-  const rankStyle = getRankBadgeStyle(profile.rank);
+  const rankStyle = getRankTagStyle(profile.rank);
   const skinImage = await loadRemoteImage(getPlayerBodyUrl(profile.name, 256));
 
-  drawCardBase(ctx, WIDTH, HEIGHT);
+  drawOreBase(ctx, WIDTH, HEIGHT);
 
   const pad = 32;
-  const footerHeight = 48;
-  const bodyBottom = HEIGHT - footerHeight - 16;
+  const bodyBottom = HEIGHT - 64;
 
-  // 1. Left Stage Surface (Single clean dark container for 3D full-body skin on podium)
+  // 1. Left OreUI Stage (Recessed obsidian stage for 3D full-body skin on stone podium)
   const stageX = pad;
   const stageY = pad;
-  const stageW = 304;
+  const stageW = 312;
   const stageH = bodyBottom - stageY;
 
-  drawSurface(ctx, stageX, stageY, stageW, stageH, {
-    fill: COLORS.surface,
-    border: COLORS.border,
-    radius: 8,
+  drawOrePanel(ctx, stageX, stageY, stageW, stageH, {
+    fill: ORE.surfaceRecessed,
+    recessed: true,
   });
 
   const stageCx = stageX + Math.floor(stageW / 2);
-  const podiumTopCy = stageY + 380;
-  drawArchitecturalPodium(ctx, stageCx, podiumTopCy, rankStyle.podiumAccent, 0.96);
+  const podiumTopCy = stageY + 382;
+  drawStonePodium(ctx, stageCx, podiumTopCy, 0.98);
 
   if (skinImage) {
-    const targetH = 350;
+    const targetH = 354;
     const aspect = skinImage.width / skinImage.height;
     const targetW = Math.round(targetH * aspect);
     const skinX = Math.round(stageCx - targetW / 2);
@@ -209,225 +198,227 @@ export async function renderPlayerCard(
 
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(skinImage, skinX, skinY, targetW, targetH);
-    ctx.imageSmoothingEnabled = true;
   }
 
-  // Minimal flat status badge centered below podium
-  const statusText = profile.online ? 'Çevrimiçi' : 'Çevrimdışı';
-  ctx.font = `600 12px "${FONTS.sans}", sans-serif`;
-  const estBadgeW = Math.ceil(ctx.measureText(statusText).width) + 32;
-  drawBadge(
+  // Centered 0px OreUI status badge below podium
+  const statusLabel = profile.online ? 'ÇEVRİMİÇİ' : 'ÇEVRİMDIŞI';
+  ctx.font = `600 12px "${FONTS.mono}", monospace`;
+  const estW = Math.ceil(measureSpacedText(ctx, statusLabel, 0.8)) + 34;
+  drawOreBadge(
     ctx,
-    Math.round(stageCx - estBadgeW / 2),
+    Math.round(stageCx - estW / 2),
     stageY + stageH - 42,
-    statusText,
+    statusLabel,
     {
-      fill: profile.online ? COLORS.positiveBg : 'rgba(255, 255, 255, 0.04)',
-      border: profile.online ? COLORS.positiveBorder : COLORS.border,
-      textColor: profile.online ? COLORS.positive : COLORS.textMuted,
-      dotColor: profile.online ? COLORS.positive : '#71717A',
+      fill: profile.online ? ORE.onlineBg : ORE.surfaceRaised,
+      border: profile.online ? ORE.onlineBorder : '#343440',
+      textColor: profile.online ? ORE.onlineShine : ORE.textLabel,
+      dotColor: profile.online ? ORE.online : ORE.textDim,
       height: 26,
-      fontSize: 12,
     }
   );
 
-  // 2. Right Column — Strict Grid Alignment
+  // 2. Right Column — Strict OreUI Grid
   const rightX = stageX + stageW + 24;
   const rightW = WIDTH - rightX - pad;
 
-  // Header row: Brand on right, Rank + Team badges on left
-  ctx.font = `700 16px "${FONTS.display}", sans-serif`;
-  ctx.fillStyle = COLORS.accent;
-  ctx.textAlign = 'right';
+  // Top-right TESMP.NET brand mark (single accent, pixel font, no box)
+  ctx.font = `700 18px "${FONTS.pixel}", sans-serif`;
   ctx.textBaseline = 'top';
-  ctx.fillText('TESMP.NET', rightX + rightW, stageY + 4);
+  drawText(ctx, 'TESMP.NET', rightX + rightW, stageY + 6, ORE.accent, {
+    shadow: 2,
+    letterSpacing: 1.5,
+    align: 'right',
+  });
 
-  let badgeX = rightX;
-  badgeX +=
-    drawBadge(ctx, badgeX, stageY, rankStyle.label.toLocaleUpperCase('tr-TR'), {
+  // Player Name (Primary heading in crisp Pixelify Sans)
+  const nameSize = profile.name.length > 13 ? 34 : 38;
+  ctx.font = `700 ${nameSize}px "${FONTS.pixel}", sans-serif`;
+  ctx.textBaseline = 'top';
+  drawText(
+    ctx,
+    truncateTextToWidth(ctx, profile.name, rightW - 140, 1.2),
+    rightX,
+    stageY,
+    ORE.textPrimary,
+    { shadow: 2, letterSpacing: 1.2, align: 'left' }
+  );
+
+  // Rank & Team badges directly underneath name (no eyebrow above heading!)
+  let tagX = rightX;
+  const tagY = stageY + 46;
+  tagX +=
+    drawOreBadge(ctx, tagX, tagY, rankStyle.label.toLocaleUpperCase('tr-TR'), {
       fill: rankStyle.fill,
       border: rankStyle.border,
       textColor: rankStyle.text,
-      height: 24,
-      fontSize: 11,
+      height: 26,
     }) + 8;
 
   if (profile.team) {
-    drawBadge(ctx, badgeX, stageY, `Takım · ${profile.team}`, {
-      fill: 'rgba(255, 255, 255, 0.04)',
-      border: COLORS.border,
-      textColor: COLORS.textSecondary,
-      height: 24,
-      fontSize: 11,
+    drawOreBadge(ctx, tagX, tagY, `TAKIM: ${profile.team}`, {
+      fill: ORE.surfaceRaised,
+      border: '#353542',
+      textColor: ORE.textSecondary,
+      height: 26,
     });
   }
 
-  // Player Name (Display Pixel Font — crisp white, no drop shadow)
-  const nameSize = profile.name.length > 13 ? 34 : 38;
-  ctx.font = `700 ${nameSize}px "${FONTS.display}", sans-serif`;
-  ctx.fillStyle = COLORS.textPrimary;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(
-    truncateTextToWidth(ctx, profile.name, rightW),
-    rightX,
-    stageY + 34
-  );
+  // Etched horizontal groove below header
+  const headerGrooveY = stageY + 86;
+  drawOreGrooveH(ctx, rightX, headerGrooveY, rightW);
 
-  // Hairline divider under header
-  const headerDivY = stageY + 86;
-  drawDividerH(ctx, rightX, headerDivY, rightW);
+  // 3. Unified PvP Block (Kills / Deaths / KDR + Thin Minecraft XP Bar in ONE OreUI panel)
+  const pvpY = headerGrooveY + 18;
+  const pvpH = 176;
+  drawOrePanel(ctx, rightX, pvpY, rightW, pvpH, { fill: ORE.surface });
 
-  // 3. Unified PvP Container (3 metrics + flat 5px ratio bar inside ONE surface)
-  const pvpY = headerDivY + 18;
-  const pvpH = 170;
-  drawSurface(ctx, rightX, pvpY, rightW, pvpH, {
-    fill: COLORS.surface,
-    border: COLORS.border,
-    radius: 8,
-  });
-
-  const colW = rightW / 3;
+  const colW = Math.floor(rightW / 3);
   const totalFights = profile.kills + profile.deaths;
   const winRate =
     totalFights > 0 ? Math.round((profile.kills / totalFights) * 100) : 0;
 
   const pvpMetrics = [
-    { label: 'Öldürme', value: formatNumber(profile.kills), glyph: GLYPHS.sword },
-    { label: 'Ölüm', value: formatNumber(profile.deaths), glyph: GLYPHS.skull },
-    { label: 'KDR Oranı', value: profile.kdr.toFixed(2), glyph: GLYPHS.star, accent: true },
+    { label: 'ÖLDÜRME', value: formatNumber(profile.kills), icon: ICONS.sword, accent: false },
+    { label: 'ÖLÜM', value: formatNumber(profile.deaths), icon: ICONS.skull, accent: false },
+    { label: 'KDR ORANI', value: profile.kdr.toFixed(2), icon: ICONS.star, accent: true },
   ];
 
-  const metricZoneH = 104;
-  pvpMetrics.forEach((metric, idx) => {
-    const cellX = Math.round(rightX + idx * colW);
+  const metricZoneH = 108;
+  pvpMetrics.forEach((m, idx) => {
+    const cx = rightX + idx * colW;
     if (idx > 0) {
-      drawDividerV(ctx, cellX, pvpY + 16, metricZoneH - 24);
+      drawOreGrooveV(ctx, cx, pvpY + 16, metricZoneH - 22);
     }
 
-    // Small muted glyph directly on surface (NO box)
-    drawMonoGlyph(
-      ctx,
-      [...metric.glyph],
-      cellX + 22,
-      pvpY + 22,
-      2,
-      metric.accent ? COLORS.accent : COLORS.textMuted
-    );
+    // Authentic pixel-art icon directly on panel (NO box)
+    drawPixelSprite(ctx, m.icon.grid, m.icon.palette, cx + 22, pvpY + 20, 3);
 
-    ctx.font = `500 12px "${FONTS.sans}", sans-serif`;
-    ctx.fillStyle = COLORS.textMuted;
-    ctx.textAlign = 'left';
+    // Crisp spaced uppercase label
+    ctx.font = `600 13px "${FONTS.mono}", monospace`;
     ctx.textBaseline = 'top';
-    ctx.fillText(metric.label, cellX + 46, pvpY + 23);
+    drawText(ctx, m.label, cx + 54, pvpY + 24, ORE.textLabel, {
+      shadow: 1,
+      letterSpacing: 0.9,
+    });
 
-    // Tabular monospace figure
-    ctx.font = `700 32px "${FONTS.mono}", monospace`;
-    ctx.fillStyle = metric.accent ? COLORS.accent : COLORS.textPrimary;
-    ctx.fillText(metric.value, cellX + 22, pvpY + 50);
+    // Pure white tabular value with 2px pixel shadow
+    ctx.font = `700 34px "${FONTS.mono}", monospace`;
+    drawText(
+      ctx,
+      m.value,
+      cx + 22,
+      pvpY + 54,
+      m.accent ? ORE.accent : ORE.textPrimary,
+      { shadow: 2, letterSpacing: 0.6 }
+    );
   });
 
-  // Internal 1px divider separating metrics from PvP progress strip
-  const barSectionY = pvpY + metricZoneH;
-  drawDividerH(ctx, rightX + 20, barSectionY, rightW - 40);
-
-  ctx.font = `500 12px "${FONTS.sans}", sans-serif`;
-  ctx.fillStyle = COLORS.textMuted;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText('PvP Başarı Oranı', rightX + 22, barSectionY + 16);
+  // Etched divider + clean thin Minecraft XP-style PvP ratio bar
+  const xpSectionY = pvpY + metricZoneH;
+  drawOreGrooveH(ctx, rightX + 18, xpSectionY, rightW - 36);
 
   ctx.font = `600 12px "${FONTS.mono}", monospace`;
-  ctx.fillStyle = totalFights > 0 ? COLORS.textPrimary : COLORS.textDim;
-  ctx.textAlign = 'right';
-  ctx.fillText(
+  ctx.textBaseline = 'top';
+  drawText(ctx, 'PVP BAŞARI ORANI', rightX + 22, xpSectionY + 16, ORE.textLabel, {
+    shadow: 1,
+    letterSpacing: 0.8,
+  });
+
+  drawText(
+    ctx,
     totalFights > 0
-      ? `%${winRate}  (${formatNumber(profile.kills)} / ${formatNumber(profile.deaths)})`
-      : 'Veri yok',
+      ? `%${winRate}  (${formatNumber(profile.kills)}K / ${formatNumber(profile.deaths)}D)`
+      : 'HENÜZ PVP YOK',
     rightX + rightW - 22,
-    barSectionY + 16
+    xpSectionY + 16,
+    totalFights > 0 ? ORE.textPrimary : ORE.textDim,
+    { shadow: 1, letterSpacing: 0.5, align: 'right' }
   );
 
-  drawProgressBar(
+  drawOreXpBar(
     ctx,
     rightX + 22,
-    barSectionY + 42,
+    xpSectionY + 40,
     rightW - 44,
-    5,
+    12,
     totalFights > 0 ? winRate / 100 : 0,
     {
-      fillColor: totalFights > 0 ? COLORS.positive : COLORS.track,
-      trackColor: totalFights > 0 ? 'rgba(248, 113, 113, 0.28)' : COLORS.track,
+      fillColor: totalFights > 0 ? ORE.online : ORE.xpTrack,
+      shineColor: ORE.onlineShine,
+      remainderColor: totalFights > 0 ? '#3A1F23' : ORE.xpTrack,
+      ticks: 10,
     }
   );
 
-  // 4. Unified World & Activity Container (2x2 grid separated by crisp 1px cross dividers)
+  // 4. Unified World & Activity Panel (2x2 grid with etched pixel cross groove, NO icon boxes)
   const worldY = pvpY + pvpH + 18;
   const worldH = bodyBottom - worldY;
-  drawSurface(ctx, rightX, worldY, rightW, worldH, {
-    fill: COLORS.surface,
-    border: COLORS.border,
-    radius: 8,
-  });
+  drawOrePanel(ctx, rightX, worldY, rightW, worldH, { fill: ORE.surface });
 
   const halfW = Math.floor(rightW / 2);
   const halfH = Math.floor(worldH / 2);
-  drawDividerV(ctx, rightX + halfW, worldY + 16, worldH - 32);
-  drawDividerH(ctx, rightX + 20, worldY + halfH, rightW - 40);
+  drawOreGrooveV(ctx, rightX + halfW, worldY + 16, worldH - 32);
+  drawOreGrooveH(ctx, rightX + 18, worldY + halfH, rightW - 36);
 
   const worldMetrics = [
-    { label: 'Oyun Süresi', value: formatPlaytime(profile.playtime_seconds), glyph: GLYPHS.clock },
-    { label: 'Mob Öldürme', value: formatNumber(profile.mobs_killed), glyph: GLYPHS.creeper },
-    { label: 'Kırılan Blok', value: formatNumber(profile.blocks_broken), glyph: GLYPHS.pickaxe },
-    { label: 'Koyulan Blok', value: formatNumber(profile.blocks_placed), glyph: GLYPHS.cube },
+    { label: 'OYUN SÜRESİ', value: formatPlaytime(profile.playtime_seconds), icon: ICONS.clock },
+    { label: 'MOB ÖLDÜRME', value: formatNumber(profile.mobs_killed), icon: ICONS.creeper },
+    { label: 'KIRILAN BLOK', value: formatNumber(profile.blocks_broken), icon: ICONS.pickaxe },
+    { label: 'KOYULAN BLOK', value: formatNumber(profile.blocks_placed), icon: ICONS.block },
   ];
 
-  worldMetrics.forEach((metric, idx) => {
+  worldMetrics.forEach((m, idx) => {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
     const cx = rightX + col * halfW;
     const cy = worldY + row * halfH;
 
-    drawMonoGlyph(ctx, [...metric.glyph], cx + 22, cy + 22, 2, COLORS.textMuted);
+    // Pixel-art game icon directly on surface (NO extra box!)
+    drawPixelSprite(ctx, m.icon.grid, m.icon.palette, cx + 22, cy + 26, 4);
 
-    ctx.font = `500 12px "${FONTS.sans}", sans-serif`;
-    ctx.fillStyle = COLORS.textMuted;
-    ctx.textAlign = 'left';
+    const tx = cx + 66;
+    ctx.font = `600 13px "${FONTS.mono}", monospace`;
     ctx.textBaseline = 'top';
-    ctx.fillText(metric.label, cx + 46, cy + 23);
+    drawText(ctx, m.label, tx, cy + 20, ORE.textLabel, {
+      shadow: 1,
+      letterSpacing: 0.8,
+    });
 
-    ctx.font = `600 26px "${FONTS.mono}", monospace`;
-    ctx.fillStyle = COLORS.textPrimary;
-    ctx.fillText(metric.value, cx + 22, cy + 48);
+    ctx.font = `700 26px "${FONTS.mono}", monospace`;
+    drawText(ctx, m.value, tx, cy + 44, ORE.textPrimary, {
+      shadow: 2,
+      letterSpacing: 0.5,
+    });
   });
 
-  // 5. Flat Divider Footer (NO enclosing box)
+  // 5. Clean Bottom Strip Footer (NO heavy separate box)
   const hasBalances = profile.money_minor != null || profile.shards != null;
-  const firstSeen = `İlk Giriş: ${formatDateTr(profile.first_seen_at)}`;
+  const firstSeen = `İLK GİRİŞ: ${formatDateTr(profile.first_seen_at)}`;
   const lastSeen = profile.online
-    ? 'Şu an oyunda'
-    : `Son Görülme: ${formatRelativeTr(profile.last_seen_at)}`;
+    ? 'SON GÖRÜLME: ŞU AN OYUNDA'
+    : `SON GÖRÜLME: ${formatRelativeTr(profile.last_seen_at)}`;
 
   if (hasBalances) {
-    const balParts: string[] = [];
-    if (profile.money_minor != null) balParts.push(formatMoney(profile.money_minor));
-    if (profile.shards != null) balParts.push(`${formatNumber(profile.shards)} Shard`);
-    drawCleanFooter(
+    const parts: string[] = [];
+    if (profile.money_minor != null) parts.push(formatMoney(profile.money_minor));
+    if (profile.shards != null) parts.push(`${formatNumber(profile.shards)} SHARD`);
+    drawOreFooter(
       ctx,
       WIDTH,
       HEIGHT,
-      `${firstSeen}  ·  ${lastSeen}`,
-      balParts.join('  ·  '),
-      COLORS.accent
+      `${firstSeen}  |  ${lastSeen}`,
+      parts.join('  |  '),
+      ORE.accent
     );
   } else {
-    drawCleanFooter(
+    drawOreFooter(
       ctx,
       WIDTH,
       HEIGHT,
-      `${firstSeen}  ·  ${lastSeen}`,
+      `${firstSeen}  |  ${lastSeen}`,
       `UUID ${profile.uuid.slice(0, 8)}`,
-      COLORS.textMuted
+      ORE.textLabel
     );
   }
 
@@ -443,70 +434,69 @@ export async function renderSkinCard(
   const HEIGHT = 660;
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
 
-  const rankStyle = getRankBadgeStyle(rank);
+  const rankStyle = getRankTagStyle(rank);
   const imageUrl =
     view === 'head'
       ? getPlayerHeadUrl(playerName, 256)
       : getPlayerBodyUrl(playerName, 256);
   const skinImage = await loadRemoteImage(imageUrl);
 
-  drawCardBase(ctx, WIDTH, HEIGHT);
+  drawOreBase(ctx, WIDTH, HEIGHT);
 
   const pad = 32;
 
-  // Brand top-right
-  ctx.font = `700 16px "${FONTS.display}", sans-serif`;
-  ctx.fillStyle = COLORS.accent;
-  ctx.textAlign = 'right';
+  ctx.font = `700 18px "${FONTS.pixel}", sans-serif`;
   ctx.textBaseline = 'top';
-  ctx.fillText('TESMP.NET', WIDTH - pad, pad + 4);
+  drawText(ctx, 'TESMP.NET', WIDTH - pad, pad + 6, ORE.accent, {
+    shadow: 2,
+    letterSpacing: 1.5,
+    align: 'right',
+  });
 
-  // Rank & view badges top-left
+  ctx.font = `700 34px "${FONTS.pixel}", sans-serif`;
+  drawText(ctx, playerName, pad, pad, ORE.textPrimary, {
+    shadow: 2,
+    letterSpacing: 1.2,
+  });
+
   let bx = pad;
+  const by = pad + 44;
   if (rank) {
     bx +=
-      drawBadge(ctx, bx, pad, rankStyle.label.toLocaleUpperCase('tr-TR'), {
+      drawOreBadge(ctx, bx, by, rankStyle.label.toLocaleUpperCase('tr-TR'), {
         fill: rankStyle.fill,
         border: rankStyle.border,
         textColor: rankStyle.text,
       }) + 8;
   }
-  drawBadge(
+  drawOreBadge(
     ctx,
     bx,
-    pad,
-    view === 'head' ? '3D Kafa' : '3D Tam Vücut',
+    by,
+    view === 'head' ? '3D KAFA' : '3D TAM VÜCUT',
     {
-      fill: 'rgba(255, 255, 255, 0.04)',
-      border: COLORS.border,
-      textColor: COLORS.textMuted,
+      fill: ORE.surfaceRaised,
+      border: '#353542',
+      textColor: ORE.textLabel,
     }
   );
 
-  // Display title
-  ctx.font = `700 34px "${FONTS.display}", sans-serif`;
-  ctx.fillStyle = COLORS.textPrimary;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(playerName, pad, pad + 32);
-
-  // Clean unified stage container
-  const stageY = 114;
+  // Recessed OreUI podium stage
+  const stageY = 118;
   const stageH = HEIGHT - stageY - 64;
-  drawSurface(ctx, pad, stageY, WIDTH - pad * 2, stageH, {
-    fill: COLORS.surface,
-    border: COLORS.border,
-    radius: 8,
+  drawOrePanel(ctx, pad, stageY, WIDTH - pad * 2, stageH, {
+    fill: ORE.surfaceRecessed,
+    recessed: true,
   });
 
   const cx = Math.floor(WIDTH / 2);
-  const podiumTopCy = stageY + 356;
-  drawArchitecturalPodium(ctx, cx, podiumTopCy, rankStyle.podiumAccent, 1.12);
+  const podiumTopCy = stageY + 354;
+  drawStonePodium(ctx, cx, podiumTopCy, 1.12);
 
   if (skinImage) {
     ctx.imageSmoothingEnabled = false;
     if (view === 'body') {
-      const targetH = 368;
+      const targetH = 366;
       const aspect = skinImage.width / skinImage.height;
       const targetW = Math.round(targetH * aspect);
       const sx = Math.round(cx - targetW / 2);
@@ -518,16 +508,15 @@ export async function renderSkinCard(
       const sy = Math.round(podiumTopCy - 252);
       ctx.drawImage(skinImage, sx, sy, targetSize, targetSize);
     }
-    ctx.imageSmoothingEnabled = true;
   }
 
-  drawCleanFooter(
+  drawOreFooter(
     ctx,
     WIDTH,
     HEIGHT,
-    'TeSMP Karakter Önizleme',
+    'TESMP 3D KARAKTER PODYUMU',
     `tesmp.net/oyuncu/${playerName}`,
-    COLORS.textMuted
+    ORE.textLabel
   );
 
   return canvas.toBuffer('image/png');
