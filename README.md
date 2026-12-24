@@ -5,7 +5,7 @@
 ## Özellikler & Komutlar
 
 - **Canlı Bot Durumu:** `tesmp.net/api/v1/server-status` üzerinden anlık oyuncu sayısını çekip botun durumunda (`İzliyor: 108 oyuncu • tesmp.net`) gösterir (erişim sorunu olursa `mcstatus.io` ve `mcsrvstat.us` yedeklerine düşer).
-- **`/oyuncu <isim>`:** Canlı otomatik tamamlama (autocomplete) ile oyuncu profili, rütbe, takım, oyun süresi, PvP istatistikleri (öldürme, ölüm, KDR), mob/blok istatistikleri, 3D kafa görseli ve (site ayarında açıksa) bakiye/shard bilgisi.
+- **`/oyuncu <isim>`:** Canlı otomatik tamamlama (autocomplete) ile oyuncunun 3D tam vücut skinini podyum üzerinde gösteren, Minecraft stilinde profil ve istatistik kartı (PNG).
 - **`/skin <isim> [gorunum]`:** Canlı autocomplete ile oyuncunun 3D tam vücut veya 3D kafa skin görseli.
 - **`/sunucu`:** Canlı toplam oyuncu sayısı, alt sunucu dağılımı (`Lobi`, `Nether`, `Overworld 1-4`), Java sürümü ve Discord topluluk istatistikleri.
 - **`/satinalimlar [tur] [adet]`:** Mağazadaki son satın alımlar (Rütbe, Kasa Anahtarı, Shard filtreli).
