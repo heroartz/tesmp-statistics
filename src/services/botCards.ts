@@ -1,22 +1,25 @@
 import {
-  FONT_FAMILY,
-  ICONS,
+  COLORS,
+  FONTS,
+  GLYPHS,
   createMcCanvas,
+  drawBadge,
   drawCardBase,
-  drawCardFooter,
-  drawCardHeader,
-  drawMinecraftBar,
-  drawMinecraftPanel,
-  drawPixelSprite,
-  drawPixelText,
+  drawCleanFooter,
+  drawCleanHeader,
+  drawDividerH,
+  drawDividerV,
+  drawMonoGlyph,
+  drawProgressBar,
+  drawSurface,
   formatDateTr,
   formatNumber,
   formatRelativeTr,
   formatTry,
   loadRemoteImage,
+  traceRoundedRect,
   truncateTextToWidth,
   wrapText,
-  type PixelSprite,
 } from './mcCanvas.js';
 import {
   getPlayerHeadUrl,
@@ -29,15 +32,15 @@ import {
 } from './tesmp.js';
 
 // ============================================================================
-// 1. /ping — Minecraft Signal & Latency Card
+// 1. /ping — Clean Latency & Signal Card
 // ============================================================================
 
 export function renderPingCard(
   botLatencyMs: number,
   apiLatencyMs: number
 ): Buffer {
-  const WIDTH = 880;
-  const HEIGHT = 390;
+  const WIDTH = 820;
+  const HEIGHT = 340;
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
 
   const effectivePing = Math.max(
@@ -46,173 +49,151 @@ export function renderPingCard(
   );
 
   let bars = 5;
-  let qualityLabel = 'MÜKEMMEL';
-  let qualityColor = '#55ff55';
-  let qualityBg = '#143822';
+  let qualityLabel = 'Mükemmel';
+  let semanticColor: string = COLORS.positive;
+  let semanticBg: string = COLORS.positiveBg;
+  let semanticBorder: string = COLORS.positiveBorder;
 
   if (effectivePing > 350) {
     bars = 1;
-    qualityLabel = 'ÇOK YÜKSEK';
-    qualityColor = '#ff5555';
-    qualityBg = '#47151b';
+    qualityLabel = 'Çok Yüksek';
+    semanticColor = COLORS.negative;
+    semanticBg = COLORS.negativeBg;
+    semanticBorder = COLORS.negativeBorder;
   } else if (effectivePing > 220) {
     bars = 2;
-    qualityLabel = 'YÜKSEK';
-    qualityColor = '#f97316';
-    qualityBg = '#43200c';
+    qualityLabel = 'Yüksek';
+    semanticColor = COLORS.negative;
+    semanticBg = COLORS.negativeBg;
+    semanticBorder = COLORS.negativeBorder;
   } else if (effectivePing > 130) {
     bars = 3;
-    qualityLabel = 'ORTA';
-    qualityColor = '#ffd23f';
-    qualityBg = '#3b2e0c';
+    qualityLabel = 'Orta';
+    semanticColor = COLORS.warning;
+    semanticBg = COLORS.warningBg;
+    semanticBorder = COLORS.warningBorder;
   } else if (effectivePing > 75) {
     bars = 4;
-    qualityLabel = 'İYİ';
-    qualityColor = '#86efac';
-    qualityBg = '#143822';
+    qualityLabel = 'İyi';
+    semanticColor = COLORS.positive;
+    semanticBg = COLORS.positiveBg;
+    semanticBorder = COLORS.positiveBorder;
   }
 
   drawCardBase(ctx, WIDTH, HEIGHT);
-  const startY = drawCardHeader(ctx, WIDTH, {
-    badge: `BAĞLANTI: ${qualityLabel}`,
-    badgeBg: qualityBg,
-    badgeBorder: qualityColor,
-    badgeText: qualityColor,
-    title: 'Bot Gecikme Durumu',
-    icon: ICONS.beacon,
+  const startY = drawCleanHeader(ctx, WIDTH, {
+    badge: {
+      text: `Bağlantı · ${qualityLabel}`,
+      fill: semanticBg,
+      border: semanticBorder,
+      textColor: semanticColor,
+      dotColor: semanticColor,
+    },
+    title: 'Bot Gecikmesi',
   });
 
-  const padX = 28;
-  const contentW = WIDTH - padX * 2;
-  const signalBoxW = 148;
-  const gap = 16;
-  const statW = Math.floor((contentW - signalBoxW - gap * 2) / 2);
-  const boxH = 128;
+  const pad = 32;
+  const contentW = WIDTH - pad * 2;
+  const panelH = 148;
 
-  // Classic Minecraft 5-bar signal meter slot
-  drawMinecraftPanel(ctx, padX, startY, signalBoxW, boxH, {
-    fill: '#141720',
-    outerBorder: '#08090d',
-    accentTop: qualityColor,
-    recessed: true,
+  // Single unified container with 1px internal vertical dividers
+  drawSurface(ctx, pad, startY, contentW, panelH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
   });
 
-  const barW = 14;
-  const barGap = 8;
-  const totalBarsW = 5 * barW + 4 * barGap;
-  const barsStartX = padX + Math.floor((signalBoxW - totalBarsW) / 2);
-  const barsBaseY = startY + boxH - 22;
+  const signalColW = 160;
+  const statColW = Math.floor((contentW - signalColW) / 2);
+
+  drawDividerV(ctx, pad + signalColW, startY + 18, panelH - 58);
+  drawDividerV(ctx, pad + signalColW + statColW, startY + 18, panelH - 58);
+
+  // Minimal 5-bar signal indicator directly on surface (NO extra box)
+  const barW = 10;
+  const barGap = 7;
+  const barsTotalW = 5 * barW + 4 * barGap;
+  const barsStartX = pad + Math.floor((signalColW - barsTotalW) / 2);
+  const barsBaseY = startY + 86;
 
   for (let i = 0; i < 5; i++) {
-    const bh = 18 + i * 15;
+    const bh = 14 + i * 11;
     const bx = barsStartX + i * (barW + barGap);
     const by = barsBaseY - bh;
-    const active = i < bars;
-
-    ctx.fillStyle = '#07090d';
-    ctx.fillRect(bx - 2, by - 2, barW + 4, bh + 4);
-    ctx.fillStyle = active ? qualityColor : '#252a38';
-    ctx.fillRect(bx, by, barW, bh);
-    if (active) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.fillRect(bx, by, barW, 4);
-    }
+    traceRoundedRect(ctx, bx, by, barW, bh, 2);
+    ctx.fillStyle = i < bars ? semanticColor : COLORS.track;
+    ctx.fill();
   }
 
-  // Bot latency slot
-  const botX = padX + signalBoxW + gap;
-  drawMinecraftPanel(ctx, botX, startY, statW, boxH, {
-    fill: '#161923',
-    outerBorder: '#08090d',
-    accentTop: '#55ff55',
-    recessed: true,
-  });
-  drawPixelSprite(ctx, ICONS.clock.grid, ICONS.clock.palette, botX + statW - 44, startY + 16, 4);
-  ctx.font = `600 16px "${FONT_FAMILY}", sans-serif`;
+  // Bot latency cell
+  const botX = pad + signalColW;
+  ctx.font = `500 12px "${FONTS.sans}", sans-serif`;
+  ctx.fillStyle = COLORS.textMuted;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  drawPixelText(ctx, 'BOT GECİKMESİ', botX + 18, startY + 20, '#9ca3af', 1);
-  ctx.font = `700 40px "${FONT_FAMILY}", sans-serif`;
-  drawPixelText(ctx, `${botLatencyMs} ms`, botX + 18, startY + 52, '#86efac', 2);
+  ctx.fillText('Bot Gecikmesi', botX + 24, startY + 24);
 
-  // Discord WS latency slot
-  const apiX = botX + statW + gap;
-  const apiW = padX + contentW - apiX;
-  drawMinecraftPanel(ctx, apiX, startY, apiW, boxH, {
-    fill: '#161923',
-    outerBorder: '#08090d',
-    accentTop: '#38bdf8',
-    recessed: true,
+  ctx.font = `700 34px "${FONTS.mono}", monospace`;
+  ctx.fillStyle = COLORS.textPrimary;
+  ctx.fillText(`${botLatencyMs}`, botX + 24, startY + 48);
+  const botNumW = ctx.measureText(`${botLatencyMs}`).width;
+  ctx.font = `500 16px "${FONTS.mono}", monospace`;
+  ctx.fillStyle = COLORS.textMuted;
+  ctx.fillText('ms', botX + 24 + botNumW + 6, startY + 63);
+
+  // Discord WS cell
+  const apiX = botX + statColW;
+  ctx.font = `500 12px "${FONTS.sans}", sans-serif`;
+  ctx.fillStyle = COLORS.textMuted;
+  ctx.fillText('Discord API (WS)', apiX + 24, startY + 24);
+
+  const apiVal = apiLatencyMs >= 0 ? `${apiLatencyMs}` : '—';
+  ctx.font = `700 34px "${FONTS.mono}", monospace`;
+  ctx.fillStyle = COLORS.textPrimary;
+  ctx.fillText(apiVal, apiX + 24, startY + 48);
+  if (apiLatencyMs >= 0) {
+    const apiNumW = ctx.measureText(apiVal).width;
+    ctx.font = `500 16px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = COLORS.textMuted;
+    ctx.fillText('ms', apiX + 24 + apiNumW + 6, startY + 63);
+  }
+
+  // Internal bottom divider + thin 5px quality bar
+  const barRowY = startY + panelH - 36;
+  drawDividerH(ctx, pad + 20, barRowY, contentW - 40);
+  drawProgressBar(ctx, pad + 20, barRowY + 16, contentW - 40, 5, bars / 5, {
+    fillColor: semanticColor,
+    trackColor: COLORS.track,
   });
-  drawPixelSprite(ctx, ICONS.star.grid, ICONS.star.palette, apiX + apiW - 44, startY + 16, 4);
-  ctx.font = `600 16px "${FONT_FAMILY}", sans-serif`;
-  drawPixelText(ctx, 'DISCORD API (WS)', apiX + 18, startY + 20, '#9ca3af', 1);
-  ctx.font = `700 40px "${FONT_FAMILY}", sans-serif`;
-  drawPixelText(
-    ctx,
-    apiLatencyMs >= 0 ? `${apiLatencyMs} ms` : 'Ölçülüyor',
-    apiX + 18,
-    startY + 52,
-    '#7dd3fc',
-    2
-  );
 
-  // Quality bar
-  const qBarY = startY + boxH + 16;
-  drawMinecraftBar(ctx, padX, qBarY, contentW, 14, bars / 5, {
-    fillColor: qualityColor,
-    highlightColor: '#ffffff',
-    segments: 5,
-  });
-
-  drawCardFooter(
+  drawCleanFooter(
     ctx,
     WIDTH,
     HEIGHT,
-    'TeSMP Statistics Bot • Discord Gateway',
-    `Sinyal: ${bars}/5`,
-    qualityColor
+    'TeSMP Statistics · Discord Gateway',
+    `Sinyal ${bars}/5`,
+    semanticColor
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 2. /sunucu — Minecraft Server Network Status Card
+// 2. /sunucu — Clean Server Network Status Card
 // ============================================================================
 
-function getRealmMeta(key: string): {
-  label: string;
-  accent: string;
-  icon: PixelSprite;
-} {
+function formatRealmLabel(key: string): string {
   const lower = key.toLowerCase();
-  if (lower === 'smp-lobi') {
-    return { label: 'Lobi', accent: '#38bdf8', icon: ICONS.beacon };
-  }
-  if (lower === 'smp-nether') {
-    return { label: 'Nether', accent: '#ef4444', icon: ICONS.nether };
-  }
-  if (lower === 'smp-end') {
-    return { label: 'End', accent: '#c084fc', icon: ICONS.shard };
-  }
-  const owMatch = /^smp-overworld-(\d+)$/.exec(lower);
-  if (owMatch) {
-    return {
-      label: `Overworld ${owMatch[1]}`,
-      accent: '#4ade80',
-      icon: ICONS.block,
-    };
-  }
-  return {
-    label: key
-      .replace(/^smp-/, '')
-      .split('-')
-      .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-      .join(' '),
-    accent: '#ffd23f',
-    icon: ICONS.emerald,
-  };
+  if (lower === 'smp-lobi') return 'Lobi';
+  if (lower === 'smp-nether') return 'Nether';
+  if (lower === 'smp-end') return 'End';
+  const ow = /^smp-overworld-(\d+)$/.exec(lower);
+  if (ow) return `Overworld ${ow[1]}`;
+  return key
+    .replace(/^smp-/, '')
+    .split('-')
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join(' ');
 }
 
 export function renderServerStatusCard(
@@ -225,196 +206,163 @@ export function renderServerStatusCard(
 
   const cols = 3;
   const rows = Math.max(1, Math.ceil(entries.length / cols));
-  const WIDTH = 1080;
-  const topStatsH = 104;
-  const realmCardH = 106;
-  const realmGap = 14;
-  const gridHeight = rows * realmCardH + (rows - 1) * realmGap;
-  const HEIGHT = Math.max(540, 140 + topStatsH + 38 + gridHeight + 92);
+  const WIDTH = 1040;
+  const topH = 96;
+  const realmCellH = 88;
+  const realmPanelH = rows * realmCellH;
+  const HEIGHT = 132 + topH + 54 + realmPanelH + 72;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawCardBase(ctx, WIDTH, HEIGHT);
 
-  const startY = drawCardHeader(ctx, WIDTH, {
-    badge: status.live ? 'SUNUCU AKTİF' : 'SUNUCU ÇEVRİMDIŞI',
-    badgeBg: status.live ? '#123420' : '#47151b',
-    badgeBorder: status.live ? '#55ff55' : '#ff5555',
-    badgeText: status.live ? '#86efac' : '#ff8a8a',
-    title: 'TeSMP Sunucu Durumu',
-    icon: ICONS.emerald,
+  const startY = drawCleanHeader(ctx, WIDTH, {
+    badge: {
+      text: status.live ? 'Çevrimiçi' : 'Çevrimdışı',
+      fill: status.live ? COLORS.positiveBg : COLORS.negativeBg,
+      border: status.live ? COLORS.positiveBorder : COLORS.negativeBorder,
+      textColor: status.live ? COLORS.positive : COLORS.negative,
+      dotColor: status.live ? COLORS.positive : COLORS.negative,
+    },
+    title: 'Sunucu Durumu',
   });
 
-  const padX = 28;
-  const contentW = WIDTH - padX * 2;
-  const topGap = 14;
-  const topCardW = Math.floor((contentW - topGap * 2) / 3);
+  const pad = 32;
+  const contentW = WIDTH - pad * 2;
 
-  const heroCards = [
+  // 1. Unified Summary Strip (3 metrics separated by 1px vertical dividers)
+  drawSurface(ctx, pad, startY, contentW, topH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
+  });
+
+  const topColW = contentW / 3;
+  const summaryMetrics = [
     {
-      label: 'AKTİF OYUNCU',
+      label: 'Aktif Oyuncu',
       value: formatNumber(status.online),
-      accent: status.live ? '#55ff55' : '#ff5555',
-      valueColor: status.live ? '#86efac' : '#ff9e9e',
-      icon: ICONS.creeper,
+      highlight: true,
     },
     {
-      label: 'SUNUCU ADRESİ',
+      label: 'Sunucu Adresi',
       value: status.address,
-      accent: '#ffd23f',
-      valueColor: '#ffe57f',
-      icon: ICONS.beacon,
+      highlight: false,
     },
     {
-      label: 'JAVA SÜRÜMÜ',
+      label: 'Java Sürümü',
       value: status.java_version || 'Güncel',
-      accent: '#38bdf8',
-      valueColor: '#bae6fd',
-      icon: ICONS.pickaxe,
+      highlight: false,
     },
   ];
 
-  heroCards.forEach((card, idx) => {
-    const cx = padX + idx * (topCardW + topGap);
-    const cw = idx === heroCards.length - 1 ? padX + contentW - cx : topCardW;
-    drawMinecraftPanel(ctx, cx, startY, cw, topStatsH, {
-      fill: '#161923',
-      outerBorder: '#08090d',
-      accentTop: card.accent,
-      recessed: true,
-    });
-    drawPixelSprite(ctx, card.icon.grid, card.icon.palette, cx + cw - 44, startY + 16, 4);
+  summaryMetrics.forEach((m, idx) => {
+    const cx = Math.round(pad + idx * topColW);
+    if (idx > 0) drawDividerV(ctx, cx, startY + 18, topH - 36);
 
-    ctx.font = `600 15px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `500 12px "${FONTS.sans}", sans-serif`;
+    ctx.fillStyle = COLORS.textMuted;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    drawPixelText(ctx, card.label, cx + 16, startY + 18, '#9ca3af', 1);
+    ctx.fillText(m.label, cx + 24, startY + 20);
 
-    const fontSize = card.value.length > 12 ? 26 : 34;
-    ctx.font = `700 ${fontSize}px "${FONT_FAMILY}", sans-serif`;
-    drawPixelText(ctx, card.value, cx + 16, startY + 48, card.valueColor, 2);
+    const fontSize = m.value.length > 11 ? 22 : 30;
+    ctx.font = `700 ${fontSize}px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = m.highlight ? COLORS.accent : COLORS.textPrimary;
+    ctx.fillText(m.value, cx + 24, startY + 44);
   });
 
-  // Section header
-  const secY = startY + topStatsH + 18;
-  ctx.font = `700 17px "${FONT_FAMILY}", sans-serif`;
+  // 2. Section label
+  const secY = startY + topH + 24;
+  ctx.font = `600 12px "${FONTS.sans}", sans-serif`;
+  ctx.fillStyle = COLORS.textMuted;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  drawPixelText(ctx, 'ALT SUNUCU DAĞILIMI', padX, secY, '#ffd23f', 2);
+  ctx.fillText('ALT SUNUCU DAĞILIMI', pad, secY);
 
-  // Realm Grid
-  const gridY = secY + 28;
-  const realmW = Math.floor((contentW - realmGap * (cols - 1)) / cols);
-  const maxRealmPlayers = Math.max(1, ...entries.map(([, c]) => c));
+  // 3. Unified Realm Distribution Container (3-col grid with internal 1px dividers)
+  const gridY = secY + 24;
+  drawSurface(ctx, pad, gridY, contentW, realmPanelH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
+  });
+
+  const cellW = Math.floor(contentW / cols);
+  const maxPlayers = Math.max(1, ...entries.map(([, c]) => c));
+
+  // Internal grid dividers
+  for (let c = 1; c < cols; c++) {
+    drawDividerV(ctx, pad + c * cellW, gridY + 14, realmPanelH - 28);
+  }
+  for (let r = 1; r < rows; r++) {
+    drawDividerH(ctx, pad + 18, gridY + r * realmCellH, contentW - 36);
+  }
 
   entries.forEach(([key, count], idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const rx = padX + col * (realmW + realmGap);
-    const rw = col === cols - 1 ? padX + contentW - rx : realmW;
-    const ry = gridY + row * (realmCardH + realmGap);
-    const meta = getRealmMeta(key);
+    const rx = pad + col * cellW;
+    const rw = col === cols - 1 ? pad + contentW - rx : cellW;
+    const ry = gridY + row * realmCellH;
 
-    drawMinecraftPanel(ctx, rx, ry, rw, realmCardH, {
-      fill: '#161923',
-      outerBorder: '#08090d',
-      accentLeft: meta.accent,
-      recessed: true,
-    });
+    const share = status.online > 0 ? Math.round((count / status.online) * 100) : 0;
 
-    // Icon box
-    drawMinecraftPanel(ctx, rx + 16, ry + 16, 44, 44, {
-      fill: '#0f121a',
-      outerBorder: '#07080b',
-      recessed: true,
-    });
-    drawPixelSprite(ctx, meta.icon.grid, meta.icon.palette, rx + 22, ry + 22, 4);
-
-    // Realm name
-    ctx.font = `700 20px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `600 14px "${FONTS.sans}", sans-serif`;
+    ctx.fillStyle = COLORS.textPrimary;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    drawPixelText(ctx, meta.label, rx + 72, ry + 16, '#f8fafc', 2);
+    ctx.fillText(formatRealmLabel(key), rx + 22, ry + 18);
 
-    // Player count + share
-    const share = status.online > 0 ? Math.round((count / status.online) * 100) : 0;
-    ctx.font = `600 16px "${FONT_FAMILY}", sans-serif`;
-    drawPixelText(
-      ctx,
-      `${formatNumber(count)} oyuncu  (%${share})`,
-      rx + 72,
-      ry + 42,
-      meta.accent,
-      1
-    );
+    ctx.font = `600 14px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = COLORS.textPrimary;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${formatNumber(count)}`, rx + rw - 22, ry + 18);
 
-    // Mini XP distribution bar
-    drawMinecraftBar(ctx, rx + 16, ry + 76, rw - 32, 12, count / maxRealmPlayers, {
-      fillColor: meta.accent,
-      highlightColor: 'rgba(255, 255, 255, 0.45)',
-      segments: 8,
+    ctx.font = `400 12px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = COLORS.textMuted;
+    ctx.textAlign = 'left';
+    ctx.fillText(`%${share} pay`, rx + 22, ry + 40);
+
+    drawProgressBar(ctx, rx + 22, ry + 64, rw - 44, 5, count / maxPlayers, {
+      fillColor: COLORS.accent,
+      trackColor: COLORS.track,
     });
   });
 
   const leftFooter = discordStats
-    ? `Discord Topluluğu: ${formatNumber(discordStats.members)} üye (${formatNumber(discordStats.online)} çevrimiçi)`
-    : 'Canlı Sunucu Verisi • tesmp.net';
+    ? `Discord Topluluğu: ${formatNumber(discordStats.members)} üye · ${formatNumber(discordStats.online)} çevrimiçi`
+    : 'Canlı Sunucu Verisi';
 
-  drawCardFooter(
+  drawCleanFooter(
     ctx,
     WIDTH,
     HEIGHT,
     leftFooter,
-    `${entries.length} Alt Sunucu • play.tesmp.net`,
-    '#ffd23f'
+    `${entries.length} alt sunucu · play.tesmp.net`,
+    COLORS.textMuted
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 3. /satinalimlar — Minecraft Recent Purchases Ledger Card
+// 3. /satinalimlar — Clean Store Ledger Table Card
 // ============================================================================
 
-function getPurchaseMeta(kind: string): {
+function getPurchaseKindMeta(kind: string): {
   label: string;
-  accent: string;
-  bg: string;
-  text: string;
-  icon: PixelSprite;
+  glyph: readonly string[];
+  accent: boolean;
 } {
   switch (kind) {
     case 'rank':
-      return {
-        label: 'RÜTBE',
-        accent: '#ffd23f',
-        bg: '#3b2e0c',
-        text: '#ffe57f',
-        icon: ICONS.crown,
-      };
+      return { label: 'Rütbe', glyph: GLYPHS.crown, accent: true };
     case 'key':
-      return {
-        label: 'ANAHTAR',
-        accent: '#f59e0b',
-        bg: '#3b220a',
-        text: '#fde68a',
-        icon: ICONS.key,
-      };
+      return { label: 'Anahtar', glyph: GLYPHS.key, accent: false };
     case 'shard':
-      return {
-        label: 'SHARD',
-        accent: '#c084fc',
-        bg: '#2f1942',
-        text: '#e9d5ff',
-        icon: ICONS.shard,
-      };
+      return { label: 'Shard', glyph: GLYPHS.shard, accent: false };
     default:
-      return {
-        label: 'ÜRÜN',
-        accent: '#38bdf8',
-        bg: '#132a36',
-        text: '#bae6fd',
-        icon: ICONS.emerald,
-      };
+      return { label: 'Ürün', glyph: GLYPHS.star, accent: false };
   }
 }
 
@@ -423,135 +371,141 @@ export async function renderPurchasesCard(
   filterTitle?: string
 ): Promise<Buffer> {
   const items = purchases.slice(0, 10);
-  const WIDTH = 1080;
-  const rowH = 56;
-  const rowGap = 10;
-  const rowsHeight = items.length * rowH + Math.max(0, items.length - 1) * rowGap;
-  const HEIGHT = 140 + rowsHeight + 84;
+  const WIDTH = 1040;
+  const headerRowH = 38;
+  const rowH = 52;
+  const tableH = headerRowH + items.length * rowH;
+  const HEIGHT = 128 + tableH + 68;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawCardBase(ctx, WIDTH, HEIGHT);
 
-  // Fetch player heads in parallel
   const heads = await Promise.all(
     items.map((item) => loadRemoteImage(getPlayerHeadUrl(item.player, 64), 5_000))
   );
 
-  const startY = drawCardHeader(ctx, WIDTH, {
-    badge: filterTitle ? `MAĞAZA • ${filterTitle}` : 'MAĞAZA KAYITLARI',
-    badgeBg: '#3b2e0c',
-    badgeBorder: '#ffd23f',
-    badgeText: '#ffe57f',
+  const startY = drawCleanHeader(ctx, WIDTH, {
+    eyebrow: filterTitle ? `Mağaza Kayıtları · ${filterTitle}` : 'Mağaza Kayıtları',
     title: 'Son Satın Alımlar',
     brandText: 'MARKET.TRDUELS.COM',
-    icon: ICONS.crown,
   });
 
-  const padX = 28;
-  const contentW = WIDTH - padX * 2;
+  const pad = 32;
+  const contentW = WIDTH - pad * 2;
+
+  // Single unified table container
+  drawSurface(ctx, pad, startY, contentW, tableH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
+  });
+
+  // Table column headers
+  const colIdxX = pad + 20;
+  const colPlayerX = pad + 64;
+  const colProductX = pad + 400;
+  const colTimeX = pad + contentW - 22;
+
+  ctx.font = `600 11px "${FONTS.sans}", sans-serif`;
+  ctx.fillStyle = COLORS.textDim;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText('#', colIdxX, startY + headerRowH / 2);
+  ctx.fillText('OYUNCU', colPlayerX, startY + headerRowH / 2);
+  ctx.fillText('ÜRÜN', colProductX, startY + headerRowH / 2);
+  ctx.textAlign = 'right';
+  ctx.fillText('ZAMAN', colTimeX, startY + headerRowH / 2);
+
+  drawDividerH(ctx, pad, startY + headerRowH, contentW);
 
   items.forEach((purchase, idx) => {
-    const ry = startY + idx * (rowH + rowGap);
-    const meta = getPurchaseMeta(purchase.kind);
+    const ry = startY + headerRowH + idx * rowH;
+    if (idx > 0) {
+      drawDividerH(ctx, pad + 16, ry, contentW - 32);
+    }
 
-    drawMinecraftPanel(ctx, padX, ry, contentW, rowH, {
-      fill: idx % 2 === 0 ? '#161923' : '#131620',
-      outerBorder: '#08090d',
-      accentLeft: meta.accent,
-      recessed: true,
-    });
+    const midY = ry + rowH / 2;
+    const meta = getPurchaseKindMeta(purchase.kind);
 
-    // Rank # badge
-    ctx.font = `700 18px "${FONT_FAMILY}", sans-serif`;
-    ctx.textAlign = 'center';
+    // Row number
+    ctx.font = `500 13px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = idx < 3 ? COLORS.accent : COLORS.textDim;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    drawPixelText(
-      ctx,
-      `#${idx + 1}`,
-      padX + 28,
-      ry + rowH / 2 + 1,
-      idx < 3 ? '#ffd23f' : '#6b7280',
-      2
-    );
+    ctx.fillText(String(idx + 1).padStart(2, '0'), colIdxX, midY);
 
-    // Player 3D head avatar
-    const headBoxX = padX + 54;
-    const headBoxY = ry + 8;
-    drawMinecraftPanel(ctx, headBoxX, headBoxY, 40, 40, {
-      fill: '#0e1017',
-      outerBorder: '#07080b',
-      recessed: true,
-    });
+    // Player head directly on row surface (clean rounded clip, NO extra outer box)
     const head = heads[idx];
+    const avatarSize = 28;
+    const avatarY = Math.round(midY - avatarSize / 2);
     if (head) {
+      ctx.save();
+      traceRoundedRect(ctx, colPlayerX, avatarY, avatarSize, avatarSize, 4);
+      ctx.clip();
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(head, headBoxX + 4, headBoxY + 4, 32, 32);
+      ctx.drawImage(head, colPlayerX, avatarY, avatarSize, avatarSize);
+      ctx.restore();
+      ctx.imageSmoothingEnabled = true;
     }
 
     // Player name
-    ctx.font = `700 22px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `600 15px "${FONTS.sans}", sans-serif`;
+    ctx.fillStyle = COLORS.textPrimary;
     ctx.textAlign = 'left';
-    drawPixelText(
-      ctx,
-      truncateTextToWidth(ctx, purchase.player, 240),
-      headBoxX + 52,
-      ry + rowH / 2 + 1,
-      '#ffffff',
-      2
+    ctx.fillText(
+      truncateTextToWidth(ctx, purchase.player, 270),
+      colPlayerX + avatarSize + 12,
+      midY
     );
 
-    // Product badge pill (middle)
-    const pillX = padX + 365;
-    ctx.font = `700 17px "${FONT_FAMILY}", sans-serif`;
-    const prodText = truncateTextToWidth(ctx, purchase.product, 360);
-    const pillW = Math.min(430, Math.ceil(ctx.measureText(prodText).width) + 56);
-    drawMinecraftPanel(ctx, pillX, ry + 10, pillW, 36, {
-      fill: meta.bg,
-      outerBorder: '#07080b',
-      topHighlight: meta.accent,
-      bottomShadow: '#0b0c10',
-    });
-    drawPixelSprite(ctx, meta.icon.grid, meta.icon.palette, pillX + 10, ry + 16, 3);
-    ctx.textAlign = 'left';
-    drawPixelText(ctx, prodText, pillX + 42, ry + rowH / 2 + 1, meta.text, 1);
+    // Monochrome/brand glyph + product name + flat category tag
+    drawMonoGlyph(
+      ctx,
+      [...meta.glyph],
+      colProductX,
+      Math.round(midY - 8),
+      2,
+      meta.accent ? COLORS.accent : COLORS.textMuted
+    );
 
-    // Relative time on right
-    ctx.font = `600 16px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `500 14px "${FONTS.sans}", sans-serif`;
+    ctx.fillStyle = meta.accent ? COLORS.accent : COLORS.textSecondary;
+    ctx.fillText(
+      truncateTextToWidth(ctx, purchase.product, 360),
+      colProductX + 26,
+      midY
+    );
+
+    // Relative time (monospace)
+    ctx.font = `400 13px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = COLORS.textMuted;
     ctx.textAlign = 'right';
-    drawPixelText(
-      ctx,
-      formatRelativeTr(purchase.at),
-      padX + contentW - 18,
-      ry + rowH / 2 + 1,
-      '#9ca3af',
-      1
-    );
+    ctx.fillText(formatRelativeTr(purchase.at), colTimeX, midY);
   });
 
-  drawCardFooter(
+  drawCleanFooter(
     ctx,
     WIDTH,
     HEIGHT,
-    `Toplam ${items.length} son satın alım listeleniyor`,
+    `Son ${items.length} işlem gösteriliyor`,
     'market.trduels.com/pages/tesmp',
-    '#ffd23f'
+    COLORS.textMuted
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 4. /market — Minecraft Store Showcase Grid Card
+// 4. /market — Clean Store Catalog Grid Card
 // ============================================================================
 
 export async function renderMarketCard(items: TesmpMarketItem[]): Promise<Buffer> {
-  const WIDTH = 1080;
+  const WIDTH = 1040;
   const cols = items.length <= 4 ? 2 : 3;
   const rows = Math.max(1, Math.ceil(items.length / cols));
-  const cardH = 210;
-  const gap = 16;
-  const gridH = rows * cardH + (rows - 1) * gap;
-  const HEIGHT = 144 + gridH + 84;
+  const cellH = 172;
+  const gridH = rows * cellH;
+  const HEIGHT = 128 + gridH + 68;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawCardBase(ctx, WIDTH, HEIGHT);
@@ -560,126 +514,121 @@ export async function renderMarketCard(items: TesmpMarketItem[]): Promise<Buffer
     items.map((item) => loadRemoteImage(item.image, 6_000))
   );
 
-  const startY = drawCardHeader(ctx, WIDTH, {
-    badge: 'ÖNE ÇIKAN ÜRÜNLER',
-    badgeBg: '#3b2e0c',
-    badgeBorder: '#ffd23f',
-    badgeText: '#ffe57f',
+  const startY = drawCleanHeader(ctx, WIDTH, {
+    eyebrow: 'Öne Çıkan Ürünler',
     title: 'TeSMP Mağaza',
     brandText: 'MARKET.TRDUELS.COM',
-    icon: ICONS.emerald,
   });
 
-  const padX = 28;
-  const contentW = WIDTH - padX * 2;
-  const cardW = Math.floor((contentW - gap * (cols - 1)) / cols);
+  const pad = 32;
+  const contentW = WIDTH - pad * 2;
+  const cellW = Math.floor(contentW / cols);
+
+  // Single unified catalog container separated by 1px internal hairlines
+  drawSurface(ctx, pad, startY, contentW, gridH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
+  });
+
+  for (let c = 1; c < cols; c++) {
+    drawDividerV(ctx, pad + c * cellW, startY + 14, gridH - 28);
+  }
+  for (let r = 1; r < rows; r++) {
+    drawDividerH(ctx, pad + 18, startY + r * cellH, contentW - 36);
+  }
 
   items.forEach((item, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const cx = padX + col * (cardW + gap);
-    const cw = col === cols - 1 ? padX + contentW - cx : cardW;
-    const cy = startY + row * (cardH + gap);
+    const cx = pad + col * cellW;
+    const cw = col === cols - 1 ? pad + contentW - cx : cellW;
+    const cy = startY + row * cellH;
 
-    const sectionLower = item.section.toLocaleLowerCase('tr-TR');
-    const accent = sectionLower.includes('rütbe')
-      ? '#ffd23f'
-      : sectionLower.includes('shard')
-        ? '#c084fc'
-        : '#4ade80';
-
-    drawMinecraftPanel(ctx, cx, cy, cw, cardH, {
-      fill: '#161923',
-      outerBorder: '#08090d',
-      accentTop: accent,
-      recessed: true,
-    });
-
-    // Artwork stage
-    const imgBoxX = cx + 16;
-    const imgBoxY = cy + 18;
-    const imgBoxSize = 96;
-    drawMinecraftPanel(ctx, imgBoxX, imgBoxY, imgBoxSize, imgBoxSize, {
-      fill: '#0e1017',
-      outerBorder: '#07080b',
-      recessed: true,
-    });
-
+    // Product artwork (rounded clip directly on surface, NO boxed container)
+    const imgSize = 76;
+    const imgX = cx + 22;
+    const imgY = cy + 22;
     const img = images[idx];
+
     if (img) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(img, imgBoxX + 8, imgBoxY + 8, imgBoxSize - 16, imgBoxSize - 16);
-      ctx.imageSmoothingEnabled = false;
-    } else {
-      drawPixelSprite(ctx, ICONS.crown.grid, ICONS.crown.palette, imgBoxX + 24, imgBoxY + 24, 6);
+      ctx.save();
+      traceRoundedRect(ctx, imgX, imgY, imgSize, imgSize, 6);
+      ctx.clip();
+      ctx.fillStyle = '#0B0B0D';
+      ctx.fillRect(imgX, imgY, imgSize, imgSize);
+      ctx.drawImage(img, imgX, imgY, imgSize, imgSize);
+      ctx.restore();
+      traceRoundedRect(ctx, imgX + 0.5, imgY + 0.5, imgSize - 1, imgSize - 1, 6);
+      ctx.strokeStyle = COLORS.border;
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
-    // Category tag + Product name
-    const infoX = imgBoxX + imgBoxSize + 14;
-    const infoMaxW = cx + cw - infoX - 14;
+    const infoX = imgX + imgSize + 16;
+    const infoMaxW = cx + cw - infoX - 20;
 
-    ctx.font = `600 14px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `600 11px "${FONTS.sans}", sans-serif`;
+    ctx.fillStyle = COLORS.textMuted;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    drawPixelText(
-      ctx,
+    ctx.fillText(
       truncateTextToWidth(ctx, item.section.toLocaleUpperCase('tr-TR'), infoMaxW),
       infoX,
-      imgBoxY + 4,
-      accent,
-      1
+      imgY + 4
     );
 
-    ctx.font = `700 22px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `600 17px "${FONTS.sans}", sans-serif`;
+    ctx.fillStyle = COLORS.textPrimary;
     const nameLines = wrapText(ctx, item.name, infoMaxW, 2);
     nameLines.forEach((line, li) => {
-      drawPixelText(ctx, line, infoX, imgBoxY + 26 + li * 26, '#ffffff', 2);
+      ctx.fillText(line, infoX, imgY + 24 + li * 22);
     });
 
-    // Bottom price bar inside product card
-    const priceBarY = cy + cardH - 54;
-    drawMinecraftPanel(ctx, cx + 16, priceBarY, cw - 32, 38, {
-      fill: '#10131c',
-      outerBorder: '#07080b',
-      recessed: true,
-    });
-
-    ctx.textBaseline = 'middle';
+    // Price row at bottom of cell (tabular mono number + crisp Inter ₺ glyph)
+    const priceY = cy + cellH - 36;
+    const numStr = item.price.toLocaleString('tr-TR');
+    ctx.font = `700 22px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = COLORS.accent;
     ctx.textAlign = 'left';
-    const priceLabel = `${formatTry(item.price)}${item.from ? ' +' : ''}`;
-    ctx.font = `700 22px "${FONT_FAMILY}", sans-serif`;
-    drawPixelText(ctx, priceLabel, cx + 28, priceBarY + 20, '#ffd23f', 2);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(numStr, cx + 22, priceY);
+    const numW = ctx.measureText(numStr).width;
+    ctx.font = `600 18px "${FONTS.sans}", sans-serif`;
+    ctx.fillText(` ₺${item.from ? '+' : ''}`, cx + 22 + numW, priceY);
 
     if (item.oldPrice != null && item.oldPrice > item.price) {
       const oldText = formatTry(item.oldPrice);
-      ctx.font = `600 15px "${FONT_FAMILY}", sans-serif`;
+      ctx.font = `400 13px "${FONTS.mono}", monospace`;
+      ctx.fillStyle = COLORS.textDim;
       ctx.textAlign = 'right';
       const oldW = ctx.measureText(oldText).width;
-      const oldX = cx + cw - 28;
-      drawPixelText(ctx, oldText, oldX, priceBarY + 20, '#9ca3af', 1);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(oldX - oldW - 2, priceBarY + 19, oldW + 4, 2);
+      const rightX = cx + cw - 22;
+      ctx.fillText(oldText, rightX, priceY);
+      ctx.fillStyle = COLORS.negative;
+      ctx.fillRect(rightX - oldW, priceY, oldW, 1);
     } else if (item.from) {
-      ctx.font = `600 14px "${FONT_FAMILY}", sans-serif`;
+      ctx.font = `500 11px "${FONTS.sans}", sans-serif`;
+      ctx.fillStyle = COLORS.textDim;
       ctx.textAlign = 'right';
-      drawPixelText(ctx, 'BAŞLANGIÇ', cx + cw - 28, priceBarY + 20, '#9ca3af', 1);
+      ctx.fillText('başlangıç fiyatı', cx + cw - 22, priceY);
     }
   });
 
-  drawCardFooter(
+  drawCleanFooter(
     ctx,
     WIDTH,
     HEIGHT,
     'Rütbeler, Shard paketleri ve kasa anahtarları',
     'market.trduels.com/pages/tesmp',
-    '#ffd23f'
+    COLORS.textMuted
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 5. /guncellemeler — Minecraft Changelog & Blog Board Card
+// 5. /guncellemeler — Clean Changelog / Blog Feed Card
 // ============================================================================
 
 export function renderPostsCard(
@@ -687,113 +636,105 @@ export function renderPostsCard(
   category: 'guncelleme' | 'blog'
 ): Buffer {
   const isUpdates = category === 'guncelleme';
-  const WIDTH = 1080;
-  const padX = 28;
-  const contentW = WIDTH - padX * 2;
-  const cardGap = 14;
+  const WIDTH = 1040;
+  const pad = 32;
+  const contentW = WIDTH - pad * 2;
 
-  // Measure wrapped summaries first so height is exact
   const probe = createMcCanvas(WIDTH, 200).ctx;
   const prepared = posts.map((post) => {
-    probe.font = `400 17px "${FONT_FAMILY}", sans-serif`;
-    const summaryLines = wrapText(probe, post.summary, contentW - 44, 3);
-    const height = 66 + summaryLines.length * 24 + 18;
+    probe.font = `400 14px "${FONTS.sans}", sans-serif`;
+    const summaryLines = wrapText(probe, post.summary, contentW - 48, 3);
+    const height = 56 + summaryLines.length * 21 + 20;
     return { post, summaryLines, height };
   });
 
-  const listHeight =
-    prepared.reduce((acc, item) => acc + item.height, 0) +
-    Math.max(0, prepared.length - 1) * cardGap;
-  const HEIGHT = 144 + listHeight + 84;
+  const listH = prepared.reduce((acc, item) => acc + item.height, 0);
+  const HEIGHT = 128 + listH + 68;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawCardBase(ctx, WIDTH, HEIGHT);
 
-  const accent = isUpdates ? '#ffd23f' : '#38bdf8';
-  const startY = drawCardHeader(ctx, WIDTH, {
-    badge: isUpdates ? 'YAMA NOTLARI' : 'REHBER & BLOG',
-    badgeBg: isUpdates ? '#3b2e0c' : '#132a36',
-    badgeBorder: accent,
-    badgeText: isUpdates ? '#ffe57f' : '#bae6fd',
-    title: isUpdates ? 'TeSMP Son Güncellemeler' : 'TeSMP Blog & Rehberler',
-    icon: ICONS.book,
+  const startY = drawCleanHeader(ctx, WIDTH, {
+    eyebrow: isUpdates ? 'Yama Notları' : 'Blog & Rehberler',
+    title: isUpdates ? 'Son Güncellemeler' : 'Blog & Rehberler',
+  });
+
+  // Single unified feed surface with 1px row dividers
+  drawSurface(ctx, pad, startY, contentW, listH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
   });
 
   let cursorY = startY;
-  prepared.forEach(({ post, summaryLines, height }) => {
-    drawMinecraftPanel(ctx, padX, cursorY, contentW, height, {
-      fill: '#161923',
-      outerBorder: '#08090d',
-      accentLeft: accent,
-      recessed: true,
-    });
+  prepared.forEach(({ post, summaryLines, height }, idx) => {
+    if (idx > 0) {
+      drawDividerH(ctx, pad + 20, cursorY, contentW - 40);
+    }
 
-    // Date pill top-right
+    // Publish date (monospace right-aligned)
     const dateStr = formatDateTr(post.published_at);
-    ctx.font = `600 14px "${FONT_FAMILY}", sans-serif`;
-    const dateW = Math.ceil(ctx.measureText(dateStr).width) + 20;
-    const dateX = padX + contentW - 18 - dateW;
-    drawMinecraftPanel(ctx, dateX, cursorY + 14, dateW, 28, {
-      fill: '#10131c',
-      outerBorder: '#07080b',
-      recessed: true,
-    });
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    drawPixelText(ctx, dateStr, dateX + dateW / 2, cursorY + 28, '#cbd5e1', 1);
+    ctx.font = `500 12px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = COLORS.textMuted;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillText(dateStr, pad + contentW - 24, cursorY + 23);
 
-    // Optional version badge next to date
-    let titleMaxW = dateX - (padX + 24) - 12;
+    const dateW = Math.ceil(ctx.measureText(dateStr).width);
+    let titleMaxW = contentW - 48 - dateW - 16;
+
+    // Optional version badge (flat, subtle gold tint)
     if (post.version_label) {
       const verStr = `v${post.version_label}`;
-      const verW = Math.ceil(ctx.measureText(verStr).width) + 18;
-      const verX = dateX - verW - 8;
-      drawMinecraftPanel(ctx, verX, cursorY + 14, verW, 28, {
-        fill: '#3b2e0c',
-        outerBorder: '#07080b',
-        topHighlight: '#ffd23f',
-        bottomShadow: '#141007',
+      ctx.font = `600 11px "${FONTS.mono}", monospace`;
+      const verBadgeW = Math.ceil(ctx.measureText(verStr).width) + 20;
+      const verX = pad + contentW - 24 - dateW - 12 - verBadgeW;
+      drawBadge(ctx, verX, cursorY + 18, verStr, {
+        fill: COLORS.accentBg,
+        border: COLORS.accentBorder,
+        textColor: COLORS.accent,
+        height: 22,
+        fontSize: 11,
+        mono: true,
       });
-      drawPixelText(ctx, verStr, verX + verW / 2, cursorY + 28, '#ffe57f', 1);
-      titleMaxW = verX - (padX + 24) - 12;
+      titleMaxW = verX - (pad + 24) - 16;
     }
 
     // Post title
-    ctx.font = `700 24px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `600 18px "${FONTS.sans}", sans-serif`;
+    ctx.fillStyle = COLORS.textPrimary;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    drawPixelText(
-      ctx,
+    ctx.fillText(
       truncateTextToWidth(ctx, post.title, titleMaxW),
-      padX + 22,
-      cursorY + 16,
-      '#ffffff',
-      2
+      pad + 24,
+      cursorY + 20
     );
 
-    // Summary lines
-    ctx.font = `400 17px "${FONT_FAMILY}", sans-serif`;
+    // Summary
+    ctx.font = `400 14px "${FONTS.sans}", sans-serif`;
+    ctx.fillStyle = COLORS.textMuted;
     summaryLines.forEach((line, li) => {
-      drawPixelText(ctx, line, padX + 22, cursorY + 54 + li * 24, '#cbd5e1', 1);
+      ctx.fillText(line, pad + 24, cursorY + 48 + li * 21);
     });
 
-    cursorY += height + cardGap;
+    cursorY += height;
   });
 
-  drawCardFooter(
+  drawCleanFooter(
     ctx,
     WIDTH,
     HEIGHT,
-    isUpdates ? 'Tüm güncelleme notları' : 'Tüm blog ve rehber yazıları',
+    isUpdates ? 'TeSMP Güncelleme Geçmişi' : 'TeSMP Rehber Arşivi',
     isUpdates ? 'tesmp.net/guncellemeler' : 'tesmp.net/blog',
-    accent
+    COLORS.textMuted
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 6. /kurallar — Minecraft Spawn Rules Board Card
+// 6. /kurallar — Clean Rules Grid Card
 // ============================================================================
 
 interface ParsedRule {
@@ -829,20 +770,19 @@ function parseRules(content: string): { intro: string; rules: ParsedRule[] } {
 
 export function renderRulesCard(page: TesmpPage): Buffer {
   const { intro, rules } = parseRules(page.content);
-  const WIDTH = 1080;
-  const padX = 28;
-  const contentW = WIDTH - padX * 2;
+  const WIDTH = 1040;
+  const pad = 32;
+  const contentW = WIDTH - pad * 2;
   const cols = 2;
-  const gap = 14;
-  const cardW = Math.floor((contentW - gap) / cols);
+  const colW = Math.floor(contentW / cols);
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
-  probe.font = `400 16px "${FONT_FAMILY}", sans-serif`;
+  probe.font = `400 14px "${FONTS.sans}", sans-serif`;
 
-  const prepared = rules.map((rule) => {
-    const lines = wrapText(probe, rule.body, cardW - 36, 4);
-    return { rule, lines };
-  });
+  const prepared = rules.map((rule) => ({
+    rule,
+    lines: wrapText(probe, rule.body, colW - 52, 4),
+  }));
 
   const rows = Math.max(1, Math.ceil(prepared.length / cols));
   const rowHeights: number[] = [];
@@ -850,91 +790,84 @@ export function renderRulesCard(page: TesmpPage): Buffer {
     const left = prepared[r * 2];
     const right = prepared[r * 2 + 1];
     const maxLines = Math.max(left?.lines.length ?? 1, right?.lines.length ?? 1);
-    rowHeights.push(Math.max(100, 56 + maxLines * 22 + 16));
+    rowHeights.push(Math.max(88, 52 + maxLines * 20 + 18));
   }
 
-  const totalGridH =
-    rowHeights.reduce((a, b) => a + b, 0) + Math.max(0, rows - 1) * gap;
-  const HEIGHT = 166 + totalGridH + 82;
+  const gridH = rowHeights.reduce((a, b) => a + b, 0);
+  const HEIGHT = 152 + gridH + 68;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawCardBase(ctx, WIDTH, HEIGHT);
 
-  const startY = drawCardHeader(ctx, WIDTH, {
-    badge: 'SUNUCU KURALLARI',
-    badgeBg: '#47151b',
-    badgeBorder: '#ff5555',
-    badgeText: '#ff8a8a',
+  const startY = drawCleanHeader(ctx, WIDTH, {
+    eyebrow: 'Sunucu Kuralları',
     title: page.title || 'Oyun Kuralları',
     subtitle: intro || 'Oyuna girerek bu kuralları kabul etmiş sayılırsın.',
-    icon: ICONS.shield,
   });
+
+  // Single unified container with clean 1px grid hairlines
+  drawSurface(ctx, pad, startY, contentW, gridH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
+  });
+
+  drawDividerV(ctx, pad + colW, startY + 14, gridH - 28);
 
   let cursorY = startY;
   for (let r = 0; r < rows; r++) {
     const rh = rowHeights[r];
+    if (r > 0) {
+      drawDividerH(ctx, pad + 18, cursorY, contentW - 36);
+    }
+
     for (let c = 0; c < cols; c++) {
       const item = prepared[r * cols + c];
       if (!item) continue;
 
-      const rx = padX + c * (cardW + gap);
-      const rw = c === cols - 1 ? padX + contentW - rx : cardW;
+      const rx = pad + c * colW;
 
-      drawMinecraftPanel(ctx, rx, cursorY, rw, rh, {
-        fill: '#161923',
-        outerBorder: '#08090d',
-        accentLeft: '#ef4444',
-        recessed: true,
-      });
-
-      // Numbered red/gold badge
-      drawMinecraftPanel(ctx, rx + 16, cursorY + 14, 34, 30, {
-        fill: '#47151b',
-        outerBorder: '#07080b',
-        topHighlight: '#ff5555',
-        bottomShadow: '#1c080a',
-      });
-      ctx.font = `700 18px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      drawPixelText(ctx, item.rule.number, rx + 33, cursorY + 30, '#ffd23f', 1);
-
-      // Rule Title
-      ctx.font = `700 20px "${FONT_FAMILY}", sans-serif`;
+      // Monospace index number in restrained brand gold (NO nested box)
+      ctx.font = `700 14px "${FONTS.mono}", monospace`;
+      ctx.fillStyle = COLORS.accent;
       ctx.textAlign = 'left';
-      drawPixelText(
-        ctx,
-        truncateTextToWidth(ctx, item.rule.title, rw - 76),
-        rx + 60,
-        cursorY + 29,
-        '#ffffff',
-        2
+      ctx.textBaseline = 'top';
+      ctx.fillText(item.rule.number.padStart(2, '0'), rx + 24, cursorY + 20);
+
+      // Rule title
+      ctx.font = `600 15px "${FONTS.sans}", sans-serif`;
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.fillText(
+        truncateTextToWidth(ctx, item.rule.title, colW - 80),
+        rx + 54,
+        cursorY + 20
       );
 
-      // Rule Body
-      ctx.font = `400 16px "${FONT_FAMILY}", sans-serif`;
-      ctx.textBaseline = 'top';
+      // Rule description
+      ctx.font = `400 14px "${FONTS.sans}", sans-serif`;
+      ctx.fillStyle = COLORS.textMuted;
       item.lines.forEach((line, li) => {
-        drawPixelText(ctx, line, rx + 18, cursorY + 54 + li * 22, '#cbd5e1', 1);
+        ctx.fillText(line, rx + 24, cursorY + 46 + li * 20);
       });
     }
-    cursorY += rh + gap;
+
+    cursorY += rh;
   }
 
-  drawCardFooter(
+  drawCleanFooter(
     ctx,
     WIDTH,
     HEIGHT,
     'İtiraz ve bildirimler için Discord sunucumuzdan ulaşabilirsin',
     'tesmp.net/s/oyun-kurallari',
-    '#ff8a8a'
+    COLORS.textMuted
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 7. /modlar — Minecraft Banned & Allowed Mods Comparison Card
+// 7. /modlar — Clean 2-Column Mod Policy Card
 // ============================================================================
 
 interface ModSectionBlock {
@@ -959,8 +892,7 @@ function parseModsMarkdown(body: string): {
 
     if (clean.startsWith('## ')) {
       const h2 = clean.slice(3).trim();
-      const lower = h2.toLocaleLowerCase('tr-TR');
-      if (lower.includes('yasak')) {
+      if (h2.toLocaleLowerCase('tr-TR').includes('yasak')) {
         mode = 'banned';
         current = null;
       } else {
@@ -972,8 +904,7 @@ function parseModsMarkdown(body: string): {
     }
 
     if (clean.startsWith('### ')) {
-      const h3 = clean.slice(4).trim();
-      current = { heading: h3, bullets: [] };
+      current = { heading: clean.slice(4).trim(), bullets: [] };
       if (mode === 'banned') banned.push(current);
       else allowed.push(current);
       continue;
@@ -987,8 +918,7 @@ function parseModsMarkdown(body: string): {
       else allowed.push(current);
     }
 
-    const text = clean.startsWith('- ') ? clean.slice(2).trim() : clean;
-    current.bullets.push(text);
+    current.bullets.push(clean.startsWith('- ') ? clean.slice(2).trim() : clean);
   }
 
   return { banned, allowed };
@@ -996,11 +926,10 @@ function parseModsMarkdown(body: string): {
 
 export function renderModsCard(post: TesmpPostDetail): Buffer {
   const { banned, allowed } = parseModsMarkdown(post.body);
-  const WIDTH = 1080;
-  const padX = 28;
-  const contentW = WIDTH - padX * 2;
-  const colGap = 16;
-  const colW = Math.floor((contentW - colGap) / 2);
+  const WIDTH = 1040;
+  const pad = 32;
+  const contentW = WIDTH - pad * 2;
+  const colW = Math.floor(contentW / 2);
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
 
@@ -1008,125 +937,119 @@ export function renderModsCard(post: TesmpPostDetail): Buffer {
     totalH: number;
     measured: Array<{ heading: string; wrappedBullets: string[][] }>;
   } => {
-    let h = 58; // Column header
+    let h = 56;
     const measured = blocks.map((block) => {
-      h += 30; // subheading
-      probe.font = `400 15px "${FONT_FAMILY}", sans-serif`;
+      h += 28;
+      probe.font = `400 13.5px "${FONTS.sans}", sans-serif`;
       const wrappedBullets = block.bullets.map((b) => {
-        const lines = wrapText(probe, b, colW - 56, 4);
-        h += lines.length * 20 + 8;
+        const lines = wrapText(probe, b, colW - 60, 4);
+        h += lines.length * 19 + 8;
         return lines;
       });
-      h += 10;
+      h += 12;
       return { heading: block.heading, wrappedBullets };
     });
-    return { totalH: h + 14, measured };
+    return { totalH: h + 12, measured };
   };
 
   const leftCol = measureColumn(banned);
   const rightCol = measureColumn(allowed);
-  const panelH = Math.max(leftCol.totalH, rightCol.totalH, 420);
-  const HEIGHT = 166 + panelH + 84;
+  const panelH = Math.max(leftCol.totalH, rightCol.totalH, 380);
+  const HEIGHT = 152 + panelH + 68;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawCardBase(ctx, WIDTH, HEIGHT);
 
-  const startY = drawCardHeader(ctx, WIDTH, {
-    badge: 'İSTEMCİ KURALLARI',
-    badgeBg: '#3b2e0c',
-    badgeBorder: '#ffd23f',
-    badgeText: '#ffe57f',
+  const startY = drawCleanHeader(ctx, WIDTH, {
+    eyebrow: 'İstemci Politikası',
     title: 'Yasaklı ve İzin Verilen Modlar',
-    subtitle: 'Haksız avantaj sağlayan tüm hile, radar ve makro modları yasaktır.',
-    icon: ICONS.anvil,
+    subtitle: 'Haksız avantaj sağlayan tüm hile, radar ve otomasyon modları yasaktır.',
   });
+
+  // Unified 2-column comparison surface separated by a single 1px vertical hairline
+  drawSurface(ctx, pad, startY, contentW, panelH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
+  });
+
+  drawDividerV(ctx, pad + colW, startY + 16, panelH - 32);
 
   const drawColumn = (
     x: number,
-    w: number,
-    title: string,
-    accent: string,
-    headerBg: string,
-    bulletColor: string,
+    badgeText: string,
+    semanticColor: string,
+    semanticBg: string,
+    semanticBorder: string,
     measured: Array<{ heading: string; wrappedBullets: string[][] }>
   ): void => {
-    drawMinecraftPanel(ctx, x, startY, w, panelH, {
-      fill: '#151822',
-      outerBorder: '#08090d',
-      accentTop: accent,
-      recessed: true,
+    drawBadge(ctx, x + 24, startY + 20, badgeText, {
+      fill: semanticBg,
+      border: semanticBorder,
+      textColor: semanticColor,
+      dotColor: semanticColor,
+      height: 24,
+      fontSize: 11,
     });
-
-    // Column title bar
-    drawMinecraftPanel(ctx, x + 12, startY + 14, w - 24, 34, {
-      fill: headerBg,
-      outerBorder: '#07080b',
-      topHighlight: accent,
-      bottomShadow: '#0b0c10',
-    });
-    ctx.font = `700 18px "${FONT_FAMILY}", sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    drawPixelText(ctx, title, x + 24, startY + 32, accent, 2);
 
     let cy = startY + 60;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
 
     for (const block of measured) {
-      ctx.font = `700 17px "${FONT_FAMILY}", sans-serif`;
-      drawPixelText(ctx, block.heading, x + 18, cy, '#ffffff', 1);
-      cy += 28;
+      ctx.font = `600 14px "${FONTS.sans}", sans-serif`;
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.fillText(block.heading, x + 24, cy);
+      cy += 26;
 
-      ctx.font = `400 15px "${FONT_FAMILY}", sans-serif`;
+      ctx.font = `400 13.5px "${FONTS.sans}", sans-serif`;
       for (const bulletLines of block.wrappedBullets) {
-        // Pixel bullet square
-        ctx.fillStyle = bulletColor;
-        ctx.fillRect(x + 20, cy + 6, 6, 6);
+        // Minimal semantic dash dot
+        ctx.fillStyle = semanticColor;
+        ctx.fillRect(x + 25, cy + 7, 4, 4);
 
+        ctx.fillStyle = COLORS.textMuted;
         bulletLines.forEach((line, li) => {
-          drawPixelText(ctx, line, x + 34, cy + li * 20, '#d1d5db', 1);
+          ctx.fillText(line, x + 38, cy + li * 19);
         });
-        cy += bulletLines.length * 20 + 8;
+        cy += bulletLines.length * 19 + 8;
       }
-      cy += 10;
+      cy += 12;
     }
   };
 
   drawColumn(
-    padX,
-    colW,
-    '✕  YASAKLI MODLAR',
-    '#ff6b6b',
-    '#47151b',
-    '#ef4444',
+    pad,
+    'Yasaklı Modlar',
+    COLORS.negative,
+    COLORS.negativeBg,
+    COLORS.negativeBorder,
     leftCol.measured
   );
 
-  const rightX = padX + colW + colGap;
   drawColumn(
-    rightX,
-    padX + contentW - rightX,
-    '✓  İZİN VERİLENLER & XAERO',
-    '#55ff55',
-    '#143822',
-    '#22c55e',
+    pad + colW,
+    'İzin Verilenler & Xaero',
+    COLORS.positive,
+    COLORS.positiveBg,
+    COLORS.positiveBorder,
     rightCol.measured
   );
 
-  drawCardFooter(
+  drawCleanFooter(
     ctx,
     WIDTH,
     HEIGHT,
-    'Emin olmadığın modları kullanmadan önce yetkililere sor',
+    'Emin olmadığın modları kullanmadan önce Discord üzerinden sor',
     'tesmp.net/blog/yasakli-modlar',
-    '#ffd23f'
+    COLORS.textMuted
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 8. /oyunkomutlari — Minecraft In-Game Commands Reference Cards
+// 8. /oyunkomutlari — Clean In-Game Command Reference Cards
 // ============================================================================
 
 export interface CommandSection {
@@ -1184,167 +1107,163 @@ export function renderCommandDetailCard(options: {
   subtitle?: string;
   entries: Array<{ section?: string; line: string }>;
 }): Buffer {
-  const WIDTH = 1080;
-  const padX = 28;
-  const contentW = WIDTH - padX * 2;
-  const rowGap = 8;
+  const WIDTH = 1040;
+  const pad = 32;
+  const contentW = WIDTH - pad * 2;
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
   const prepared = options.entries.slice(0, 16).map((entry) => {
     const { cmd, desc } = splitCommandLine(entry.line);
-    probe.font = `400 16px "${FONT_FAMILY}", sans-serif`;
-    const descMaxW = cmd ? contentW - 350 : contentW - 40;
+    probe.font = `400 14px "${FONTS.sans}", sans-serif`;
+    const descMaxW = cmd ? contentW - 350 : contentW - 48;
     const descLines = wrapText(probe, desc, Math.max(260, descMaxW), 2);
-    const height = Math.max(46, 18 + descLines.length * 21);
+    const height = Math.max(46, 20 + descLines.length * 19);
     return { section: entry.section, cmd, descLines, height };
   });
 
-  const listH =
-    prepared.reduce((a, b) => a + b.height, 0) +
-    Math.max(0, prepared.length - 1) * rowGap;
-  const HEIGHT = 166 + listH + 84;
+  const listH = prepared.reduce((a, b) => a + b.height, 0);
+  const HEIGHT = 152 + listH + 68;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawCardBase(ctx, WIDTH, HEIGHT);
 
-  const startY = drawCardHeader(ctx, WIDTH, {
-    badge: options.badge,
-    badgeBg: '#1b2240',
-    badgeBorder: '#818cf8',
-    badgeText: '#c7d2fe',
+  const startY = drawCleanHeader(ctx, WIDTH, {
+    eyebrow: options.badge,
     title: options.title,
     subtitle: options.subtitle,
-    icon: ICONS.book,
+  });
+
+  // Unified command list surface with crisp 1px horizontal dividers
+  drawSurface(ctx, pad, startY, contentW, listH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
   });
 
   let cursorY = startY;
   prepared.forEach((item, idx) => {
-    drawMinecraftPanel(ctx, padX, cursorY, contentW, item.height, {
-      fill: idx % 2 === 0 ? '#161923' : '#131620',
-      outerBorder: '#08090d',
-      accentLeft: item.cmd ? '#ffd23f' : '#38bdf8',
-      recessed: true,
-    });
+    if (idx > 0) {
+      drawDividerH(ctx, pad + 18, cursorY, contentW - 36);
+    }
 
     if (item.cmd) {
-      ctx.font = `700 17px "${FONT_FAMILY}", sans-serif`;
+      ctx.font = `600 14px "${FONTS.mono}", monospace`;
+      ctx.fillStyle = COLORS.accent;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      const cmdDisplay = truncateTextToWidth(ctx, item.cmd, 290);
-      drawPixelText(ctx, cmdDisplay, padX + 18, cursorY + item.height / 2, '#ffd23f', 1);
+      ctx.fillText(
+        truncateTextToWidth(ctx, item.cmd, 290),
+        pad + 22,
+        cursorY + item.height / 2
+      );
 
-      const descX = padX + 320;
-      ctx.font = `400 16px "${FONT_FAMILY}", sans-serif`;
+      const descX = pad + 324;
+      ctx.font = `400 14px "${FONTS.sans}", sans-serif`;
+      ctx.fillStyle = COLORS.textSecondary;
       ctx.textBaseline = 'top';
-      const blockH = item.descLines.length * 21;
+      const blockH = item.descLines.length * 19;
       const startTextY = cursorY + Math.floor((item.height - blockH) / 2);
       item.descLines.forEach((l, li) => {
-        drawPixelText(ctx, l, descX, startTextY + li * 21, '#e2e8f0', 1);
+        ctx.fillText(l, descX, startTextY + li * 19);
       });
     } else {
-      ctx.font = `400 16px "${FONT_FAMILY}", sans-serif`;
+      ctx.font = `400 13.5px "${FONTS.sans}", sans-serif`;
+      ctx.fillStyle = COLORS.textMuted;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      const blockH = item.descLines.length * 21;
+      const blockH = item.descLines.length * 19;
       const startTextY = cursorY + Math.floor((item.height - blockH) / 2);
       item.descLines.forEach((l, li) => {
-        drawPixelText(ctx, l, padX + 18, startTextY + li * 21, '#93c5fd', 1);
+        ctx.fillText(l, pad + 22, startTextY + li * 19);
       });
     }
 
     if (item.section) {
-      ctx.font = `600 12px "${FONT_FAMILY}", sans-serif`;
+      ctx.font = `500 11px "${FONTS.sans}", sans-serif`;
+      ctx.fillStyle = COLORS.textDim;
       ctx.textAlign = 'right';
-      ctx.textBaseline = 'top';
-      drawPixelText(ctx, item.section, padX + contentW - 14, cursorY + 6, '#64748b', 0);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(item.section, pad + contentW - 22, cursorY + item.height / 2);
     }
 
-    cursorY += item.height + rowGap;
+    cursorY += item.height;
   });
 
-  drawCardFooter(
+  drawCleanFooter(
     ctx,
     WIDTH,
     HEIGHT,
-    `${options.entries.length} komut/not listelendi`,
+    `${options.entries.length} kayıt listelendi`,
     'tesmp.net/s/komutlar',
-    '#c7d2fe'
+    COLORS.textMuted
   );
 
   return canvas.toBuffer('image/png');
 }
 
 export function renderCommandsOverviewCard(sections: CommandSection[]): Buffer {
-  const WIDTH = 1080;
-  const padX = 28;
-  const contentW = WIDTH - padX * 2;
+  const WIDTH = 1040;
+  const pad = 32;
+  const contentW = WIDTH - pad * 2;
   const cols = 3;
-  const gap = 14;
-  const cardW = Math.floor((contentW - gap * (cols - 1)) / cols);
+  const cellW = Math.floor(contentW / cols);
   const rows = Math.max(1, Math.ceil(sections.length / cols));
-  const cardH = 142;
-  const gridH = rows * cardH + (rows - 1) * gap;
-  const HEIGHT = 166 + gridH + 84;
+  const cellH = 122;
+  const gridH = rows * cellH;
+  const HEIGHT = 152 + gridH + 68;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawCardBase(ctx, WIDTH, HEIGHT);
 
-  const startY = drawCardHeader(ctx, WIDTH, {
-    badge: 'OYUN İÇİ REHBER',
-    badgeBg: '#1b2240',
-    badgeBorder: '#818cf8',
-    badgeText: '#c7d2fe',
-    title: 'TeSMP Oyun İçi Komutlar',
-    subtitle: 'Detay için /oyunkomutlari kategori:<başlık> veya ara:<kelime> kullan.',
-    icon: ICONS.book,
+  const startY = drawCleanHeader(ctx, WIDTH, {
+    eyebrow: 'Oyun İçi Rehber',
+    title: 'Oyun İçi Komutlar',
+    subtitle:
+      'Detaylı açıklamalar için /oyunkomutlari kategori:<başlık> veya ara:<kelime> kullan.',
   });
 
-  const accents = [
-    '#ffd23f',
-    '#38bdf8',
-    '#4ade80',
-    '#f59e0b',
-    '#c084fc',
-    '#ff6b6b',
-  ];
+  // Single unified 3x4 grid surface with crisp 1px dividers (NO rainbow top stripes)
+  drawSurface(ctx, pad, startY, contentW, gridH, {
+    fill: COLORS.surface,
+    border: COLORS.border,
+    radius: 8,
+  });
+
+  for (let c = 1; c < cols; c++) {
+    drawDividerV(ctx, pad + c * cellW, startY + 14, gridH - 28);
+  }
+  for (let r = 1; r < rows; r++) {
+    drawDividerH(ctx, pad + 18, startY + r * cellH, contentW - 36);
+  }
 
   sections.forEach((section, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const cx = padX + col * (cardW + gap);
-    const cw = col === cols - 1 ? padX + contentW - cx : cardW;
-    const cy = startY + row * (cardH + gap);
-    const accent = accents[idx % accents.length];
-
-    drawMinecraftPanel(ctx, cx, cy, cw, cardH, {
-      fill: '#161923',
-      outerBorder: '#08090d',
-      accentTop: accent,
-      recessed: true,
-    });
+    const cx = pad + col * cellW;
+    const cw = col === cols - 1 ? pad + contentW - cx : cellW;
+    const cy = startY + row * cellH;
 
     const cmdOnly = section.lines
       .map((l) => splitCommandLine(l).cmd)
       .filter((c): c is string => Boolean(c));
 
     // Section title + count
-    ctx.font = `700 17px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `600 12px "${FONTS.sans}", sans-serif`;
+    ctx.fillStyle = COLORS.accent;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    drawPixelText(
-      ctx,
-      truncateTextToWidth(ctx, section.title, cw - 66),
-      cx + 14,
-      cy + 14,
-      accent,
-      1
+    ctx.fillText(
+      truncateTextToWidth(ctx, section.title, cw - 60),
+      cx + 20,
+      cy + 18
     );
 
-    ctx.font = `600 14px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `500 12px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = COLORS.textDim;
     ctx.textAlign = 'right';
-    drawPixelText(ctx, `${cmdOnly.length}`, cx + cw - 14, cy + 16, '#9ca3af', 1);
+    ctx.fillText(String(cmdOnly.length), cx + cw - 20, cy + 18);
 
-    // Compact wrapped preview of commands (keep subcommands like "/team create", strip "<arg>" placeholders)
+    // Subcommand-preserving monospace preview
     const cleanCommands = [
       ...new Set(
         cmdOnly.map((c) =>
@@ -1356,22 +1275,25 @@ export function renderCommandsOverviewCard(sections: CommandSection[]): Buffer {
         )
       ),
     ];
-    const preview = cleanCommands.join('  •  ');
-    ctx.font = `400 15px "${FONT_FAMILY}", sans-serif`;
+    const preview = cleanCommands.join(' · ');
+    ctx.font = `400 12.5px "${FONTS.mono}", monospace`;
+    ctx.fillStyle = COLORS.textSecondary;
     ctx.textAlign = 'left';
-    const previewLines = wrapText(ctx, preview, cw - 28, 3);
+    const previewLines = wrapText(ctx, preview, cw - 40, 3).map((line) =>
+      line.replace(/\s*·\s*$/, '').replace(/^\s*·\s*/, '')
+    );
     previewLines.forEach((line, li) => {
-      drawPixelText(ctx, line, cx + 14, cy + 44 + li * 24, '#e2e8f0', 1);
+      ctx.fillText(line, cx + 20, cy + 44 + li * 20);
     });
   });
 
-  drawCardFooter(
+  drawCleanFooter(
     ctx,
     WIDTH,
     HEIGHT,
-    `${sections.length} kategori • Detaylı açıklamalar için kategori seç`,
+    `${sections.length} kategori · Detay için kategori seç`,
     'tesmp.net/s/komutlar',
-    '#ffd23f'
+    COLORS.textMuted
   );
 
   return canvas.toBuffer('image/png');
