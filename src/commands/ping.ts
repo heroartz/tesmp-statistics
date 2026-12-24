@@ -1,10 +1,11 @@
-import { EmbedBuilder, SlashCommandBuilder } from 'discord.js';
+import { AttachmentBuilder, SlashCommandBuilder } from 'discord.js';
 import type { SlashCommand } from '../types/command.js';
+import { renderPingCard } from '../services/botCards.js';
 
 export const pingCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('ping')
-    .setDescription('Botun ve Discord API gecikmesini gösterir.'),
+    .setDescription('Botun ve Discord API gecikmesini Minecraft kartı olarak gösterir.'),
 
   async execute(interaction) {
     const response = await interaction.reply({
@@ -17,26 +18,14 @@ export const pingCommand: SlashCommand = {
     const botLatency = Math.max(0, sentTimestamp - interaction.createdTimestamp);
     const apiLatency = Math.round(interaction.client.ws.ping);
 
-    const embed = new EmbedBuilder()
-      .setColor(0x57f287)
-      .setTitle('🏓 Pong!')
-      .addFields(
-        {
-          name: 'Bot Gecikmesi',
-          value: `\`${botLatency} ms\``,
-          inline: true,
-        },
-        {
-          name: 'Discord API (WS)',
-          value: apiLatency >= 0 ? `\`${apiLatency} ms\`` : '`Ölçülüyor...`',
-          inline: true,
-        }
-      )
-      .setTimestamp();
+    const imageBuffer = renderPingCard(botLatency, apiLatency);
+    const attachment = new AttachmentBuilder(imageBuffer, {
+      name: 'tesmp_ping.png',
+    });
 
     await interaction.editReply({
       content: '',
-      embeds: [embed],
+      files: [attachment],
     });
   },
 };

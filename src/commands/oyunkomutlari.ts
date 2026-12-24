@@ -1,58 +1,17 @@
-import { EmbedBuilder, SlashCommandBuilder } from 'discord.js';
+import {
+  ActionRowBuilder,
+  AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  SlashCommandBuilder,
+} from 'discord.js';
 import type { SlashCommand } from '../types/command.js';
+import {
+  parseCommandSections,
+  renderCommandDetailCard,
+  renderCommandsOverviewCard,
+} from '../services/botCards.js';
 import { fetchTesmpPage } from '../services/tesmp.js';
-
-interface CommandSection {
-  title: string;
-  lines: string[];
-}
-
-function parseCommandSections(content: string): {
-  intro: string;
-  sections: CommandSection[];
-} {
-  const blocks = content
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-
-  const sections: CommandSection[] = [];
-  let intro = '';
-  let current: CommandSection | null = null;
-
-  for (const line of blocks) {
-    const isHeader =
-      !line.startsWith('/') &&
-      line.length <= 40 &&
-      line === line.toLocaleUpperCase('tr-TR') &&
-      /[A-ZÇĞİÖŞÜ]/.test(line);
-
-    if (isHeader) {
-      current = { title: line, lines: [] };
-      sections.push(current);
-    } else if (current) {
-      current.lines.push(line);
-    } else {
-      intro = intro ? `${intro}\n${line}` : line;
-    }
-  }
-
-  return { intro, sections };
-}
-
-function formatLine(line: string): string {
-  const colonIdx = line.indexOf(':');
-  if (line.startsWith('/') && colonIdx > 0) {
-    const cmd = line.slice(0, colonIdx).trim();
-    const desc = line.slice(colonIdx + 1).trim();
-    return `\`${cmd}\` — ${desc}`;
-  }
-  return line;
-}
-
-function truncateField(text: string, max = 1024): string {
-  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
-}
 
 const CATEGORY_CHOICES = [
   { name: 'Genel', value: 'GENEL' },
@@ -72,7 +31,7 @@ const CATEGORY_CHOICES = [
 export const oyunkomutlariCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('oyunkomutlari')
-    .setDescription('TeSMP oyun içi komut listesini gösterir veya arar.')
+    .setDescription('TeSMP oyun içi komut listesini Minecraft kartı olarak gösterir veya arar.')
     .addStringOption((option) =>
       option
         .setName('kategori')
@@ -95,16 +54,23 @@ export const oyunkomutlariCommand: SlashCommand = {
 
     try {
       const page = await fetchTesmpPage('komutlar');
-      const { intro, sections } = parseCommandSections(page.content);
+      const { sections } = parseCommandSections(page.content);
+
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setLabel('Tüm Komutları Sitede Aç')
+          .setStyle(ButtonStyle.Link)
+          .setURL('https://tesmp.net/s/komutlar')
+      );
 
       if (query) {
         const lowerQ = query.toLocaleLowerCase('tr-TR');
-        const matches: string[] = [];
+        const matches: Array<{ section: string; line: string }> = [];
 
         for (const section of sections) {
           for (const line of section.lines) {
             if (line.toLocaleLowerCase('tr-TR').includes(lowerQ)) {
-              matches.push(`**[${section.title}]** ${formatLine(line)}`);
+              matches.push({ section: section.title, line });
             }
           }
         }
@@ -116,16 +82,17 @@ export const oyunkomutlariCommand: SlashCommand = {
           return;
         }
 
-        const description = truncateField(matches.join('\n'), 4000);
-        const embed = new EmbedBuilder()
-          .setColor(0x5865f2)
-          .setTitle(`🔎 Oyun İçi Komut Araması: "${query}"`)
-          .setURL('https://tesmp.net/s/komutlar')
-          .setDescription(description)
-          .setFooter({ text: `${matches.length} sonuç • tesmp.net/s/komutlar` })
-          .setTimestamp();
+        const imageBuffer = renderCommandDetailCard({
+          badge: 'KOMUT ARAMASI',
+          title: `Arama: "${query}"`,
+          subtitle: `${matches.length} eşleşen oyun içi komut bulundu.`,
+          entries: matches,
+        });
 
-        await interaction.editReply({ embeds: [embed] });
+        await interaction.editReply({
+          files: [new AttachmentBuilder(imageBuffer, { name: 'tesmp_komut_arama.png' })],
+          components: [row],
+        });
         return;
       }
 
@@ -136,54 +103,25 @@ export const oyunkomutlariCommand: SlashCommand = {
           return;
         }
 
-        const body = matched.lines.map(formatLine).join('\n');
-        const embed = new EmbedBuilder()
-          .setColor(0x5865f2)
-          .setTitle(`📖 TeSMP Komutları — ${matched.title}`)
-          .setURL('https://tesmp.net/s/komutlar')
-          .setDescription(truncateField(body, 4000))
-          .setFooter({ text: 'tesmp.net/s/komutlar' })
-          .setTimestamp();
+        const imageBuffer = renderCommandDetailCard({
+          badge: 'KOMUT KATEGORİSİ',
+          title: matched.title,
+          subtitle: 'TeSMP oyun içi komut kullanımı ve açıklamaları',
+          entries: matched.lines.map((line) => ({ line })),
+        });
 
-        await interaction.editReply({ embeds: [embed] });
+        await interaction.editReply({
+          files: [new AttachmentBuilder(imageBuffer, { name: 'tesmp_komutlar.png' })],
+          components: [row],
+        });
         return;
       }
 
-      // Split all sections safely into 2 embeds to stay well under Discord's 6000-char embed limit
-      const midpoint = Math.ceil(sections.length / 2);
-      const groups = [sections.slice(0, midpoint), sections.slice(midpoint)];
-      const embeds: EmbedBuilder[] = [];
-
-      groups.forEach((group, idx) => {
-        if (group.length === 0) return;
-        const embed = new EmbedBuilder().setColor(0x5865f2);
-
-        if (idx === 0) {
-          embed
-            .setTitle('📖 TeSMP Oyun İçi Komutlar')
-            .setURL('https://tesmp.net/s/komutlar');
-          if (intro) {
-            embed.setDescription(
-              `${intro}\n\n*İpucu: Belirli bir başlık için \`kategori\`, arama için \`ara\` seçeneğini kullanabilirsin.*`
-            );
-          }
-        } else {
-          embed.setFooter({ text: 'tesmp.net/s/komutlar' }).setTimestamp();
-        }
-
-        for (const section of group) {
-          const text = section.lines.map(formatLine).join('\n');
-          embed.addFields({
-            name: section.title,
-            value: truncateField(text, 1024),
-            inline: false,
-          });
-        }
-
-        embeds.push(embed);
+      const imageBuffer = renderCommandsOverviewCard(sections);
+      await interaction.editReply({
+        files: [new AttachmentBuilder(imageBuffer, { name: 'tesmp_komutlar.png' })],
+        components: [row],
       });
-
-      await interaction.editReply({ embeds });
     } catch (error) {
       console.error('[Command /oyunkomutlari] Hata:', error);
       await interaction.editReply(

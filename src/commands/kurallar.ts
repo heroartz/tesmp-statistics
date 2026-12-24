@@ -1,30 +1,40 @@
-import { EmbedBuilder, SlashCommandBuilder } from 'discord.js';
+import {
+  ActionRowBuilder,
+  AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  SlashCommandBuilder,
+} from 'discord.js';
 import type { SlashCommand } from '../types/command.js';
+import { renderRulesCard } from '../services/botCards.js';
 import { fetchTesmpPage } from '../services/tesmp.js';
 
 export const kurallarCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('kurallar')
-    .setDescription('TeSMP oyun kurallarını gösterir.'),
+    .setDescription('TeSMP oyun kurallarını Minecraft kartı olarak gösterir.'),
 
   async execute(interaction) {
     await interaction.deferReply();
 
     try {
       const page = await fetchTesmpPage('oyun-kurallari');
-      const content = page.content.trim();
-      const description =
-        content.length > 4000 ? `${content.slice(0, 3997)}...` : content;
+      const imageBuffer = renderRulesCard(page);
+      const attachment = new AttachmentBuilder(imageBuffer, {
+        name: 'tesmp_kurallar.png',
+      });
 
-      const embed = new EmbedBuilder()
-        .setColor(0xed4245)
-        .setTitle(`📜 ${page.title}`)
-        .setURL('https://tesmp.net/s/oyun-kurallari')
-        .setDescription(description || 'Kurallar metni şu anda boş.')
-        .setFooter({ text: 'tesmp.net/s/oyun-kurallari' })
-        .setTimestamp();
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setLabel('Kuralları Sitede Aç')
+          .setStyle(ButtonStyle.Link)
+          .setURL('https://tesmp.net/s/oyun-kurallari')
+      );
 
-      await interaction.editReply({ embeds: [embed] });
+      await interaction.editReply({
+        files: [attachment],
+        components: [row],
+      });
     } catch (error) {
       console.error('[Command /kurallar] Hata:', error);
       await interaction.editReply(

@@ -1,11 +1,18 @@
-import { EmbedBuilder, SlashCommandBuilder } from 'discord.js';
+import {
+  ActionRowBuilder,
+  AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  SlashCommandBuilder,
+} from 'discord.js';
 import type { SlashCommand } from '../types/command.js';
+import { renderPostsCard } from '../services/botCards.js';
 import { fetchTesmpPosts } from '../services/tesmp.js';
 
 export const guncellemelerCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('guncellemeler')
-    .setDescription('TeSMP son güncelleme notlarını veya blog rehberlerini gösterir.')
+    .setDescription('TeSMP son güncelleme notlarını veya blog rehberlerini kart olarak gösterir.')
     .addStringOption((option) =>
       option
         .setName('kategori')
@@ -41,40 +48,27 @@ export const guncellemelerCommand: SlashCommand = {
         return;
       }
 
-      const isUpdates = category === 'guncelleme';
-      const basePath = isUpdates ? 'guncellemeler' : 'blog';
+      const imageBuffer = renderPostsCard(posts, category);
+      const attachment = new AttachmentBuilder(imageBuffer, {
+        name: `tesmp_${category}.png`,
+      });
 
-      const embed = new EmbedBuilder()
-        .setColor(0x5865f2)
-        .setTitle(
-          isUpdates
-            ? '📢 TeSMP Son Güncellemeler'
-            : '📚 TeSMP Blog & Rehberler'
-        )
-        .setURL(`https://tesmp.net/${basePath}`)
-        .setFooter({ text: 'tesmp.net' })
-        .setTimestamp();
+      const basePath = category === 'guncelleme' ? 'guncellemeler' : 'blog';
+      const buttons = posts.slice(0, 3).map((post) => {
+        const shortLabel =
+          post.title.length > 32 ? `${post.title.slice(0, 29)}...` : post.title;
+        return new ButtonBuilder()
+          .setLabel(shortLabel)
+          .setStyle(ButtonStyle.Link)
+          .setURL(`https://tesmp.net/${basePath}/${encodeURIComponent(post.slug)}`);
+      });
 
-      for (const post of posts) {
-        const publishedUnix = Math.floor(Date.parse(post.published_at) / 1000);
-        const dateTag = Number.isFinite(publishedUnix)
-          ? `<t:${publishedUnix}:D>`
-          : '';
-        const versionBadge = post.version_label ? ` \`${post.version_label}\`` : '';
-        const postUrl = `https://tesmp.net/${basePath}/${encodeURIComponent(post.slug)}`;
-        const summary =
-          post.summary.length > 220
-            ? `${post.summary.slice(0, 217)}...`
-            : post.summary;
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(buttons);
 
-        embed.addFields({
-          name: `${post.title}${versionBadge}`,
-          value: `${summary}\n${dateTag ? `${dateTag} • ` : ''}[Devamını Oku](${postUrl})`,
-          inline: false,
-        });
-      }
-
-      await interaction.editReply({ embeds: [embed] });
+      await interaction.editReply({
+        files: [attachment],
+        components: [row],
+      });
     } catch (error) {
       console.error('[Command /guncellemeler] Hata:', error);
       await interaction.editReply(

@@ -1,27 +1,25 @@
-import { EmbedBuilder, SlashCommandBuilder } from 'discord.js';
-import type { SlashCommand } from '../types/command.js';
 import {
-  fetchTesmpHomeData,
-  getPlayerProfileUrl,
-} from '../services/tesmp.js';
+  ActionRowBuilder,
+  AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  SlashCommandBuilder,
+} from 'discord.js';
+import type { SlashCommand } from '../types/command.js';
+import { renderPurchasesCard } from '../services/botCards.js';
+import { fetchTesmpHomeData } from '../services/tesmp.js';
 
-function getPurchaseKindMeta(kind: string): { icon: string; label: string } {
-  switch (kind) {
-    case 'rank':
-      return { icon: '👑', label: 'Rütbe' };
-    case 'key':
-      return { icon: '🗝️', label: 'Kasa Anahtarı' };
-    case 'shard':
-      return { icon: '💎', label: 'Shard' };
-    default:
-      return { icon: '🛒', label: 'Ürün' };
-  }
-}
+const FILTER_LABELS: Record<string, string | undefined> = {
+  all: undefined,
+  rank: 'Rütbe',
+  key: 'Kasa Anahtarı',
+  shard: 'Shard',
+};
 
 export const satinalimlarCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('satinalimlar')
-    .setDescription('TeSMP mağazasındaki son satın alımları gösterir.')
+    .setDescription('TeSMP mağazasındaki son satın alımları Minecraft kartı olarak gösterir.')
     .addStringOption((option) =>
       option
         .setName('tur')
@@ -65,27 +63,25 @@ export const satinalimlarCommand: SlashCommand = {
         return;
       }
 
-      const lines = items.map((purchase, idx) => {
-        const meta = getPurchaseKindMeta(purchase.kind);
-        const unix = Math.floor(purchase.at / 1000);
-        const profileLink = `[**${purchase.player}**](${getPlayerProfileUrl(purchase.player)})`;
-        return `\`${idx + 1}.\` ${meta.icon} ${profileLink} — \`${purchase.product}\` • <t:${unix}:R>`;
+      const imageBuffer = await renderPurchasesCard(
+        items,
+        FILTER_LABELS[kindFilter]
+      );
+      const attachment = new AttachmentBuilder(imageBuffer, {
+        name: 'tesmp_satinalimlar.png',
       });
 
-      const titleSuffix =
-        kindFilter === 'all'
-          ? ''
-          : ` (${getPurchaseKindMeta(kindFilter).label})`;
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setLabel('Mağazaya Git')
+          .setStyle(ButtonStyle.Link)
+          .setURL('https://market.trduels.com/pages/tesmp')
+      );
 
-      const embed = new EmbedBuilder()
-        .setColor(0xffd23f)
-        .setTitle(`🛒 Son Satın Alımlar${titleSuffix}`)
-        .setURL('https://market.trduels.com/pages/tesmp')
-        .setDescription(lines.join('\n'))
-        .setFooter({ text: 'tesmp.net • Mağaza: market.trduels.com' })
-        .setTimestamp();
-
-      await interaction.editReply({ embeds: [embed] });
+      await interaction.editReply({
+        files: [attachment],
+        components: [row],
+      });
     } catch (error) {
       console.error('[Command /satinalimlar] Hata:', error);
       await interaction.editReply(

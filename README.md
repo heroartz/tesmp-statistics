@@ -4,17 +4,19 @@
 
 ## Özellikler & Komutlar
 
+Tüm slash komutları Minecraft stilinde (`Pixelify Sans` piksel yazı tipi, deepslate-tuğla zemin, piksel ikonlar ve 3D podyum ile) özel PNG kart olarak yanıt verir:
+
 - **Canlı Bot Durumu:** `tesmp.net/api/v1/server-status` üzerinden anlık oyuncu sayısını çekip botun durumunda (`İzliyor: 108 oyuncu • tesmp.net`) gösterir (erişim sorunu olursa `mcstatus.io` ve `mcsrvstat.us` yedeklerine düşer).
-- **`/oyuncu <isim>`:** Canlı otomatik tamamlama (autocomplete) ile oyuncunun 3D tam vücut skinini podyum üzerinde gösteren, Minecraft stilinde profil ve istatistik kartı (PNG).
-- **`/skin <isim> [gorunum]`:** Canlı autocomplete ile oyuncunun 3D tam vücut veya 3D kafa skin görseli.
-- **`/sunucu`:** Canlı toplam oyuncu sayısı, alt sunucu dağılımı (`Lobi`, `Nether`, `Overworld 1-4`), Java sürümü ve Discord topluluk istatistikleri.
-- **`/satinalimlar [tur] [adet]`:** Mağazadaki son satın alımlar (Rütbe, Kasa Anahtarı, Shard filtreli).
-- **`/market`:** TeSMP mağazasındaki öne çıkan ürünler ve güncel fiyatlar.
-- **`/guncellemeler [kategori] [adet]`:** Son güncelleme notları veya blog rehberleri.
-- **`/kurallar`:** Sunucu kuralları.
-- **`/modlar`:** Yasaklı ve izin verilen Minecraft modları.
-- **`/oyunkomutlari [kategori] [ara]`:** Tüm oyun içi komutlar (kategori filtreli ve aramalı).
-- **`/ping`:** Bot ve Discord API WebSocket gecikmesi.
+- **`/oyuncu <isim>`:** Canlı autocomplete ile oyuncunun 3D tam vücut skinini podyum üzerinde gösteren, Minecraft stilinde profil ve istatistik kartı.
+- **`/skin <isim> [gorunum]`:** Canlı autocomplete ile oyuncunun rütbe renkli 3D podyum üzerinde tam vücut veya 3D kafa kartı.
+- **`/sunucu`:** Canlı toplam oyuncu sayısı, alt sunucu dağılımı (`Lobi`, `Nether`, `Overworld 1-4`), Java sürümü ve Discord topluluk kartı.
+- **`/satinalimlar [tur] [adet]`:** Oyuncu 3D kafa ikonlarıyla mağazadaki son satın alımlar kartı (`Rütbe`, `Kasa Anahtarı`, `Shard` filtreli).
+- **`/market`:** Gerçek ürün görselleriyle TeSMP mağazasındaki öne çıkan ürünler ve fiyat kartı.
+- **`/guncellemeler [kategori] [adet]`:** Son güncelleme notları veya blog rehberleri kartı.
+- **`/kurallar`:** 2 sütunlu Minecraft kurallar panosu kartı.
+- **`/modlar`:** Yasaklı ve izin verilen Minecraft modları karşılaştırma kartı.
+- **`/oyunkomutlari [kategori] [ara]`:** Tüm oyun içi komutlar genel bakış, kategori detay ve arama kartı.
+- **`/ping`:** Klasik 5 çubuklu Minecraft sinyal göstergeli gecikme kartı.
 
 ## Kullanılan `tesmp.net` Public Uç Noktaları
 
