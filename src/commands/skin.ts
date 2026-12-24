@@ -20,7 +20,7 @@ import {
 export const skinCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('skin')
-    .setDescription('Bir TeSMP oyuncusunun podyum üzerinde 3D karakter veya kafa görselini gösterir.')
+    .setDescription('Bir TeSMP oyuncusunun karakter veya kafa görselini gösterir.')
     .addStringOption((option) =>
       option
         .setName('isim')
@@ -34,8 +34,8 @@ export const skinCommand: SlashCommand = {
         .setDescription('Görünüm türü')
         .setRequired(false)
         .addChoices(
-          { name: 'Tam Vücut (3D Podyum)', value: 'body' },
-          { name: 'Kafa (3D)', value: 'head' }
+          { name: 'Tam vücut', value: 'body' },
+          { name: 'Kafa', value: 'head' }
         )
     ),
 

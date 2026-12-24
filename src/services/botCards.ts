@@ -1,27 +1,26 @@
 import {
-  FONTS,
-  ICONS,
-  ORE,
+  CARD_WIDTH,
+  FONT_SIZE,
+  ICONS_16,
+  MC,
+  U,
   createMcCanvas,
-  drawOreBadge,
-  drawOreBase,
-  drawOreFooter,
-  drawOreGrooveH,
-  drawOreGrooveV,
-  drawOreHeader,
-  drawOrePanel,
-  drawOreXpBar,
-  drawPixelSprite,
-  drawText,
+  drawBackground,
+  drawBevelPanel,
+  drawHeader,
+  drawMcText,
+  drawSprite16,
+  drawStatItem,
   formatDateTr,
-  formatNumber,
+  formatInt,
   formatRelativeTr,
   formatTry,
   loadRemoteImage,
-  measureSpacedText,
-  truncateTextToWidth,
+  px,
+  setMcFont,
+  truncateText,
   wrapText,
-  type PixelSprite,
+  type Sprite16,
 } from './mcCanvas.js';
 import {
   getPlayerHeadUrl,
@@ -34,192 +33,127 @@ import {
 } from './tesmp.js';
 
 // ============================================================================
-// 1. /ping — OreUI Signal & Latency Card (0px sharp corners)
+// 1. /ping — Minecraft Signal & Latency Card
 // ============================================================================
+
+function buildSignalSprite(bars: number, activeColor: string): Sprite16 {
+  const inactive = '#0E0E10';
+  const grid = Array.from({ length: 16 }, () => Array(16).fill('.'));
+  const specs = [
+    { col: 1, h: 3 },
+    { col: 4, h: 6 },
+    { col: 7, h: 9 },
+    { col: 10, h: 12 },
+    { col: 13, h: 14 },
+  ];
+
+  specs.forEach((spec, idx) => {
+    const ch = idx < bars ? 'A' : 'I';
+    for (let r = 15 - spec.h; r < 15; r++) {
+      grid[r][spec.col] = ch;
+      grid[r][spec.col + 1] = ch;
+    }
+  });
+
+  return {
+    grid: grid.map((row) => row.join('')),
+    palette: { A: activeColor, I: inactive },
+  };
+}
 
 export function renderPingCard(
   botLatencyMs: number,
   apiLatencyMs: number
 ): Buffer {
-  const WIDTH = 840;
-  const HEIGHT = 340;
-  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
+  const WIDTH = CARD_WIDTH; // 1080 px
+  const pad = px(10); // 30 px
 
-  const effectivePing = Math.max(
-    botLatencyMs,
-    apiLatencyMs >= 0 ? apiLatencyMs : 0
-  );
-
+  const effective = Math.max(botLatencyMs, apiLatencyMs >= 0 ? apiLatencyMs : 0);
   let bars = 5;
-  let qualityLabel = 'MÜKEMMEL';
-  let statusColor: string = ORE.online;
-  let statusShine: string = ORE.onlineShine;
-  let statusBg: string = ORE.onlineBg;
-  let statusBorder: string = ORE.onlineBorder;
+  let statusText = 'Bağlantı iyi';
+  let statusColor: string = MC.green;
 
-  if (effectivePing > 350) {
+  if (effective > 250) {
     bars = 1;
-    qualityLabel = 'ÇOK YÜKSEK';
-    statusColor = ORE.danger;
-    statusShine = '#F29CA3';
-    statusBg = ORE.dangerBg;
-    statusBorder = ORE.dangerBorder;
-  } else if (effectivePing > 220) {
-    bars = 2;
-    qualityLabel = 'YÜKSEK';
-    statusColor = ORE.danger;
-    statusShine = '#F29CA3';
-    statusBg = ORE.dangerBg;
-    statusBorder = ORE.dangerBorder;
-  } else if (effectivePing > 130) {
+    statusText = 'Gecikme yüksek';
+    statusColor = MC.red;
+  } else if (effective > 150) {
     bars = 3;
-    qualityLabel = 'ORTA';
-    statusColor = ORE.warning;
-    statusShine = ORE.accentLight;
-    statusBg = ORE.warningBg;
-    statusBorder = ORE.warningBorder;
-  } else if (effectivePing > 75) {
+    statusText = 'Bağlantı orta';
+    statusColor = MC.gold;
+  } else if (effective > 80) {
     bars = 4;
-    qualityLabel = 'İYİ';
-    statusColor = ORE.online;
-    statusShine = ORE.onlineShine;
-    statusBg = ORE.onlineBg;
-    statusBorder = ORE.onlineBorder;
+    statusText = 'Bağlantı iyi';
+    statusColor = MC.green;
   }
 
-  drawOreBase(ctx, WIDTH, HEIGHT);
-  const startY = drawOreHeader(ctx, WIDTH, {
-    title: 'Bot Gecikmesi',
-    icon: ICONS.beacon,
-    badge: {
-      text: qualityLabel,
-      fill: statusBg,
-      border: statusBorder,
-      textColor: statusShine,
-      dotColor: statusColor,
-    },
+  const panelH = px(44); // 132 px
+  const probe = createMcCanvas(WIDTH, 200).ctx;
+  const startY = drawHeader(probe, WIDTH, {
+    title: 'Bot gecikmesi',
+    subtitle: statusText,
+  });
+  const HEIGHT = startY + panelH + pad;
+
+  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
+  drawBackground(ctx, WIDTH, HEIGHT);
+
+  drawHeader(ctx, WIDTH, {
+    title: 'Bot gecikmesi',
+    subtitle: statusText,
+    subtitleColor: statusColor,
   });
 
-  const pad = 32;
   const contentW = WIDTH - pad * 2;
-  const panelH = 166;
+  drawBevelPanel(ctx, pad, startY, contentW, panelH);
 
-  // Single unified OreUI panel with etched vertical grooves
-  drawOrePanel(ctx, pad, startY, contentW, panelH, { fill: ORE.surface });
+  const innerX = pad + px(10);
+  const innerY = startY + px(9);
+  const colGap = px(10);
+  const colW = Math.floor((contentW - px(20) - colGap) / 2);
 
-  const signalColW = 164;
-  const statColW = Math.floor((contentW - signalColW) / 2);
-  const topZoneH = 114;
-
-  drawOreGrooveV(ctx, pad + signalColW, startY + 18, topZoneH - 28);
-  drawOreGrooveV(ctx, pad + signalColW + statColW, startY + 18, topZoneH - 28);
-
-  // Classic 0px sharp Minecraft 5-bar signal icon directly on panel
-  const barW = 12;
-  const barGap = 8;
-  const barsTotalW = 5 * barW + 4 * barGap;
-  const barsStartX = pad + Math.floor((signalColW - barsTotalW) / 2);
-  const barsBaseY = startY + 92;
-
-  for (let i = 0; i < 5; i++) {
-    const bh = 16 + i * 13;
-    const bx = barsStartX + i * (barW + barGap);
-    const by = barsBaseY - bh;
-    const active = i < bars;
-
-    ctx.fillStyle = ORE.borderDark;
-    ctx.fillRect(bx - 2, by - 2, barW + 4, bh + 4);
-    ctx.fillStyle = active ? statusColor : ORE.xpTrack;
-    ctx.fillRect(bx, by, barW, bh);
-    if (active) {
-      ctx.fillStyle = statusShine;
-      ctx.fillRect(bx, by, barW, 3);
-    }
-  }
-
-  // Bot latency cell
-  const botX = pad + signalColW;
-  drawPixelSprite(ctx, ICONS.clock.grid, ICONS.clock.palette, botX + 22, startY + 20, 3);
-  ctx.font = `600 13px "${FONTS.mono}", monospace`;
-  ctx.textBaseline = 'top';
-  drawText(ctx, 'BOT GECİKMESİ', botX + 54, startY + 24, ORE.textLabel, {
-    shadow: 1,
-    letterSpacing: 0.8,
+  drawStatItem(ctx, {
+    x: innerX,
+    y: innerY,
+    maxWidth: colW,
+    icon: buildSignalSprite(bars, statusColor),
+    label: 'Bot gecikmesi',
+    value: `${formatInt(botLatencyMs)} ms`,
+    valueColor: statusColor,
+    prominent: true,
   });
 
-  ctx.font = `700 36px "${FONTS.mono}", monospace`;
-  drawText(ctx, `${botLatencyMs}`, botX + 22, startY + 54, ORE.textPrimary, {
-    shadow: 2,
-    letterSpacing: 0.5,
+  drawStatItem(ctx, {
+    x: innerX + colW + colGap,
+    y: innerY,
+    maxWidth: colW,
+    icon: ICONS_16.beacon,
+    label: 'Discord API',
+    value: apiLatencyMs >= 0 ? `${formatInt(apiLatencyMs)} ms` : 'Ölçülüyor',
+    valueColor: MC.text,
   });
-  const botW = measureSpacedText(ctx, `${botLatencyMs}`, 0.5);
-  ctx.font = `600 16px "${FONTS.mono}", monospace`;
-  drawText(ctx, 'ms', botX + 22 + botW + 8, startY + 70, ORE.textLabel, {
-    shadow: 1,
-  });
-
-  // Discord WS cell
-  const apiX = botX + statColW;
-  drawPixelSprite(ctx, ICONS.star.grid, ICONS.star.palette, apiX + 22, startY + 20, 3);
-  ctx.font = `600 13px "${FONTS.mono}", monospace`;
-  drawText(ctx, 'DISCORD API (WS)', apiX + 54, startY + 24, ORE.textLabel, {
-    shadow: 1,
-    letterSpacing: 0.8,
-  });
-
-  const apiVal = apiLatencyMs >= 0 ? `${apiLatencyMs}` : '—';
-  ctx.font = `700 36px "${FONTS.mono}", monospace`;
-  drawText(ctx, apiVal, apiX + 22, startY + 54, ORE.textPrimary, {
-    shadow: 2,
-    letterSpacing: 0.5,
-  });
-  if (apiLatencyMs >= 0) {
-    const apiW = measureSpacedText(ctx, apiVal, 0.5);
-    ctx.font = `600 16px "${FONTS.mono}", monospace`;
-    drawText(ctx, 'ms', apiX + 22 + apiW + 8, startY + 70, ORE.textLabel, {
-      shadow: 1,
-    });
-  }
-
-  // Bottom XP-style signal quality bar inside panel
-  const xpY = startY + topZoneH;
-  drawOreGrooveH(ctx, pad + 18, xpY, contentW - 36);
-  drawOreXpBar(ctx, pad + 20, xpY + 18, contentW - 40, 12, bars / 5, {
-    fillColor: statusColor,
-    shineColor: statusShine,
-    ticks: 5,
-  });
-
-  drawOreFooter(
-    ctx,
-    WIDTH,
-    HEIGHT,
-    'TESMP STATISTICS  |  DISCORD GATEWAY',
-    `SİNYAL ${bars}/5`,
-    statusShine
-  );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 2. /sunucu — OreUI Network Status Card (Unified blocks, game icons)
+// 2. /sunucu — Minecraft Server Status Card
 // ============================================================================
 
-function getRealmMeta(key: string): { label: string; icon: PixelSprite } {
+function getRealmMeta(key: string): { label: string; icon: Sprite16 } {
   const lower = key.toLowerCase();
-  if (lower === 'smp-lobi') return { label: 'Lobi', icon: ICONS.beacon };
-  if (lower === 'smp-nether') return { label: 'Nether', icon: ICONS.nether };
-  if (lower === 'smp-end') return { label: 'End', icon: ICONS.shard };
+  if (lower === 'smp-lobi') return { label: 'Lobi', icon: ICONS_16.beacon };
+  if (lower === 'smp-nether') return { label: 'Nether', icon: ICONS_16.nether };
+  if (lower === 'smp-end') return { label: 'End', icon: ICONS_16.shard };
   const ow = /^smp-overworld-(\d+)$/.exec(lower);
-  if (ow) return { label: `Overworld ${ow[1]}`, icon: ICONS.block };
+  if (ow) return { label: `Overworld ${ow[1]}`, icon: ICONS_16.grass };
   return {
     label: key
       .replace(/^smp-/, '')
       .split('-')
       .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
       .join(' '),
-    icon: ICONS.emerald,
+    icon: ICONS_16.emerald,
   };
 }
 
@@ -231,172 +165,148 @@ export function renderServerStatusCard(
     a.localeCompare(b, 'tr-TR', { numeric: true })
   );
 
-  const cols = 3;
-  const rows = Math.max(1, Math.ceil(entries.length / cols));
-  const WIDTH = 1040;
-  const topPanelH = 100;
-  const realmCellH = 96;
-  const realmPanelH = rows * realmCellH;
-  const HEIGHT = 106 + topPanelH + 54 + realmPanelH + 74;
-
-  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
-  drawOreBase(ctx, WIDTH, HEIGHT);
-
-  const startY = drawOreHeader(ctx, WIDTH, {
-    title: 'Sunucu Durumu',
-    icon: ICONS.emerald,
-    badge: {
-      text: status.live ? 'AKTİF' : 'ÇEVRİMDIŞI',
-      fill: status.live ? ORE.onlineBg : ORE.dangerBg,
-      border: status.live ? ORE.onlineBorder : ORE.dangerBorder,
-      textColor: status.live ? ORE.onlineShine : '#F29CA3',
-      dotColor: status.live ? ORE.online : ORE.danger,
-    },
-  });
-
-  const pad = 32;
+  const WIDTH = CARD_WIDTH; // 1080 px
+  const pad = px(10); // 30 px
+  const gap = px(8); // 24 px
   const contentW = WIDTH - pad * 2;
 
-  // 1. Unified Summary Panel (3 metrics separated by etched grooves)
-  drawOrePanel(ctx, pad, startY, contentW, topPanelH, { fill: ORE.surface });
+  const probe = createMcCanvas(WIDTH, 200).ctx;
+  const startY = drawHeader(probe, WIDTH, {
+    title: 'Sunucu durumu',
+    subtitle: status.live ? 'Çevrimiçi' : 'Çevrimdışı',
+  });
 
-  const topColW = Math.floor(contentW / 3);
-  const summary = [
-    {
-      label: 'AKTİF OYUNCU',
-      value: formatNumber(status.online),
-      icon: ICONS.creeper,
-      accent: true,
-    },
-    {
-      label: 'SUNUCU ADRESİ',
-      value: status.address,
-      icon: ICONS.beacon,
-      accent: false,
-    },
-    {
-      label: 'JAVA SÜRÜMÜ',
-      value: status.java_version || 'Güncel',
-      icon: ICONS.pickaxe,
-      accent: false,
-    },
-  ];
+  const heroPanelH = px(44); // 132 px
+  const cols = 3;
+  const rows = Math.max(1, Math.ceil(entries.length / cols));
+  const rowStep = px(32); // 96 px
+  const panelPadY = px(8); // 24 px
+  const realmPanelH =
+    entries.length > 0
+      ? panelPadY * 2 +
+        (rows - 1) * rowStep +
+        FONT_SIZE.label +
+        FONT_SIZE.value +
+        px(4)
+      : px(32);
 
-  summary.forEach((m, idx) => {
-    const cx = pad + idx * topColW;
-    if (idx > 0) drawOreGrooveV(ctx, cx, startY + 18, topPanelH - 36);
+  const footerSpace = discordStats ? FONT_SIZE.label + px(8) : 0;
+  const HEIGHT = startY + heroPanelH + gap + realmPanelH + footerSpace + pad;
 
-    drawPixelSprite(ctx, m.icon.grid, m.icon.palette, cx + 22, startY + 20, 3);
-    ctx.font = `600 13px "${FONTS.mono}", monospace`;
-    ctx.textBaseline = 'top';
-    drawText(ctx, m.label, cx + 54, startY + 24, ORE.textLabel, {
-      shadow: 1,
-      letterSpacing: 0.8,
-    });
+  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
+  drawBackground(ctx, WIDTH, HEIGHT);
 
-    const fSize = m.value.length > 11 ? 22 : 30;
-    ctx.font = `700 ${fSize}px "${FONTS.mono}", monospace`;
-    drawText(
+  drawHeader(ctx, WIDTH, {
+    title: 'Sunucu durumu',
+    subtitle: status.live ? 'Çevrimiçi' : 'Çevrimdışı',
+    subtitleColor: status.live ? MC.green : MC.red,
+  });
+
+  // Panel 1: Hero summary (Aktif oyuncu prominent + Sunucu adresi + Java sürümü)
+  drawBevelPanel(ctx, pad, startY, contentW, heroPanelH);
+
+  const innerX = pad + px(8);
+  const heroGap = px(6);
+  const col1W = px(96); // 288 px
+  const col2W = px(134); // 402 px
+  const col3W = contentW - px(16) - col1W - col2W - heroGap * 2; // 276 px
+
+  drawStatItem(ctx, {
+    x: innerX,
+    y: startY + px(9),
+    maxWidth: col1W,
+    icon: ICONS_16.creeper,
+    label: 'Aktif oyuncu',
+    value: formatInt(status.online),
+    valueColor: MC.gold,
+    prominent: true,
+  });
+
+  drawStatItem(ctx, {
+    x: innerX + col1W + heroGap,
+    y: startY + px(9),
+    maxWidth: col2W,
+    icon: ICONS_16.emerald,
+    label: 'Sunucu adresi',
+    value: status.address,
+    valueColor: MC.text,
+  });
+
+  drawStatItem(ctx, {
+    x: innerX + col1W + col2W + heroGap * 2,
+    y: startY + px(9),
+    maxWidth: col3W,
+    icon: ICONS_16.pickaxe,
+    label: 'Java sürümü',
+    value: status.java_version || 'Güncel',
+    valueColor: MC.text,
+  });
+
+  // Panel 2: Sub-servers using the EXACT same drawStatItem component (no redundant % or fake bars)
+  const realmY = startY + heroPanelH + gap;
+  drawBevelPanel(ctx, pad, realmY, contentW, realmPanelH);
+
+  if (entries.length === 0) {
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'middle';
+    drawMcText(
       ctx,
-      m.value,
-      cx + 22,
-      startY + 52,
-      m.accent ? ORE.accent : ORE.textPrimary,
-      { shadow: 2, letterSpacing: 0.4 }
+      'Alt sunucu verisi bulunamadı.',
+      innerX,
+      realmY + Math.floor(realmPanelH / 2),
+      MC.textSecondary
     );
-  });
+  } else {
+    const realmColGap = px(8);
+    const realmColW = Math.floor((contentW - px(18) - realmColGap * (cols - 1)) / cols);
 
-  // 2. Section Label
-  const secY = startY + topPanelH + 24;
-  ctx.font = `600 13px "${FONTS.mono}", monospace`;
-  ctx.textBaseline = 'top';
-  drawText(ctx, 'ALT SUNUCU DAĞILIMI', pad, secY, ORE.textLabel, {
-    shadow: 1,
-    letterSpacing: 1.0,
-  });
+    entries.forEach(([key, count], idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const meta = getRealmMeta(key);
 
-  // 3. Unified Realm Distribution OreUI Panel
-  const gridY = secY + 24;
-  drawOrePanel(ctx, pad, gridY, contentW, realmPanelH, { fill: ORE.surface });
-
-  const cellW = Math.floor(contentW / cols);
-  const maxPlayers = Math.max(1, ...entries.map(([, c]) => c));
-
-  for (let c = 1; c < cols; c++) {
-    drawOreGrooveV(ctx, pad + c * cellW, gridY + 14, realmPanelH - 28);
-  }
-  for (let r = 1; r < rows; r++) {
-    drawOreGrooveH(ctx, pad + 18, gridY + r * realmCellH, contentW - 36);
+      drawStatItem(ctx, {
+        x: innerX + col * (realmColW + realmColGap),
+        y: realmY + panelPadY + row * rowStep,
+        maxWidth: realmColW,
+        icon: meta.icon,
+        label: meta.label,
+        value: formatInt(count),
+        valueColor: MC.text,
+      });
+    });
   }
 
-  entries.forEach(([key, count], idx) => {
-    const col = idx % cols;
-    const row = Math.floor(idx / cols);
-    const rx = pad + col * cellW;
-    const rw = col === cols - 1 ? pad + contentW - rx : cellW;
-    const ry = gridY + row * realmCellH;
-    const meta = getRealmMeta(key);
-    const share = status.online > 0 ? Math.round((count / status.online) * 100) : 0;
-
-    // Authentic pixel-art biome/realm block directly on surface (NO extra box)
-    drawPixelSprite(ctx, meta.icon.grid, meta.icon.palette, rx + 22, ry + 18, 4);
-
-    ctx.font = `700 16px "${FONTS.mono}", monospace`;
+  // Optional clean Discord count line directly on #1D1D21 (NO box)
+  if (discordStats) {
+    setMcFont(ctx, FONT_SIZE.label, 400);
     ctx.textBaseline = 'top';
-    drawText(ctx, meta.label, rx + 64, ry + 16, ORE.textPrimary, {
-      shadow: 1,
-      letterSpacing: 0.3,
-    });
-
-    ctx.font = `700 16px "${FONTS.mono}", monospace`;
-    drawText(ctx, formatNumber(count), rx + rw - 22, ry + 16, ORE.accent, {
-      shadow: 1,
-      align: 'right',
-    });
-
-    ctx.font = `500 12px "${FONTS.mono}", monospace`;
-    drawText(ctx, `%${share} pay`, rx + 64, ry + 39, ORE.textLabel, {
-      shadow: 1,
-    });
-
-    // Clean thin Minecraft XP-style distribution bar (single server gold accent)
-    drawOreXpBar(ctx, rx + 22, ry + 66, rw - 44, 10, count / maxPlayers, {
-      fillColor: ORE.accent,
-      shineColor: ORE.accentLight,
-      ticks: 5,
-    });
-  });
-
-  const leftFooter = discordStats
-    ? `DISCORD: ${formatNumber(discordStats.members)} ÜYE  |  ${formatNumber(discordStats.online)} ÇEVRİMİÇİ`
-    : 'CANLI SUNUCU VERİSİ';
-
-  drawOreFooter(
-    ctx,
-    WIDTH,
-    HEIGHT,
-    leftFooter,
-    `${entries.length} ALT SUNUCU  |  play.tesmp.net`,
-    ORE.textLabel
-  );
+    drawMcText(
+      ctx,
+      `Discord: ${formatInt(discordStats.members)} üye · ${formatInt(discordStats.online)} çevrimiçi`,
+      pad,
+      realmY + realmPanelH + px(6),
+      MC.textSecondary
+    );
+  }
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 3. /satinalimlar — OreUI Store Ledger Table (Unified panel, sharp 0px heads)
+// 3. /satinalimlar — Recent Store Purchases Card
 // ============================================================================
 
-function getPurchaseMeta(kind: string): { icon: PixelSprite; accent: boolean } {
+function getPurchaseMeta(kind: string): { icon: Sprite16; color: string } {
   switch (kind) {
     case 'rank':
-      return { icon: ICONS.crown, accent: true };
+      return { icon: ICONS_16.crown, color: MC.gold };
     case 'key':
-      return { icon: ICONS.key, accent: false };
+      return { icon: ICONS_16.key, color: MC.text };
     case 'shard':
-      return { icon: ICONS.shard, accent: false };
+      return { icon: ICONS_16.shard, color: MC.text };
     default:
-      return { icon: ICONS.emerald, accent: false };
+      return { icon: ICONS_16.emerald, color: MC.text };
   }
 }
 
@@ -405,276 +315,214 @@ export async function renderPurchasesCard(
   filterTitle?: string
 ): Promise<Buffer> {
   const items = purchases.slice(0, 10);
-  const WIDTH = 1040;
-  const headerRowH = 40;
-  const rowH = 52;
-  const tableH = headerRowH + items.length * rowH;
-  const HEIGHT = 106 + tableH + 74;
+  const WIDTH = CARD_WIDTH; // 1080 px
+  const pad = px(10); // 30 px
+  const contentW = WIDTH - pad * 2;
+
+  const probe = createMcCanvas(WIDTH, 200).ctx;
+  const startY = drawHeader(probe, WIDTH, {
+    title: 'Son satın alımlar',
+    subtitle: filterTitle ? `Filtre: ${filterTitle}` : undefined,
+    brand: 'market.trduels.com',
+  });
+
+  const panelPadY = px(8); // 24 px
+  const rowH = px(20); // 60 px (fits 48px icon & 24px text comfortably)
+  const rowGap = px(4); // 12 px
+  const panelH =
+    items.length > 0
+      ? panelPadY * 2 + items.length * rowH + (items.length - 1) * rowGap
+      : px(36);
+  const HEIGHT = startY + panelH + pad;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
-  drawOreBase(ctx, WIDTH, HEIGHT);
+  drawBackground(ctx, WIDTH, HEIGHT);
 
   const heads = await Promise.all(
     items.map((item) => loadRemoteImage(getPlayerHeadUrl(item.player, 64), 5_000))
   );
 
-  const startY = drawOreHeader(ctx, WIDTH, {
-    title: 'Son Satın Alımlar',
-    icon: ICONS.crown,
-    badge: filterTitle
-      ? {
-          text: filterTitle.toLocaleUpperCase('tr-TR'),
-          fill: ORE.accentBg,
-          border: ORE.accentBorder,
-          textColor: ORE.accent,
-        }
-      : undefined,
-    brandText: 'MARKET.TRDUELS.COM',
+  drawHeader(ctx, WIDTH, {
+    title: 'Son satın alımlar',
+    subtitle: filterTitle ? `Filtre: ${filterTitle}` : undefined,
+    brand: 'market.trduels.com',
   });
 
-  const pad = 32;
-  const contentW = WIDTH - pad * 2;
+  drawBevelPanel(ctx, pad, startY, contentW, panelH);
 
-  drawOrePanel(ctx, pad, startY, contentW, tableH, { fill: ORE.surface });
+  if (items.length === 0) {
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'middle';
+    drawMcText(
+      ctx,
+      'Henüz satın alım kaydı bulunamadı.',
+      pad + px(9),
+      startY + Math.floor(panelH / 2),
+      MC.textSecondary
+    );
+    return canvas.toBuffer('image/png');
+  }
 
-  // Recessed table header bar
-  ctx.fillStyle = ORE.surfaceRecessed;
-  ctx.fillRect(pad + 4, startY + 4, contentW - 8, headerRowH - 4);
-  drawOreGrooveH(ctx, pad + 4, startY + headerRowH, contentW - 8);
-
-  const colIdxX = pad + 22;
-  const colPlayerX = pad + 68;
-  const colProductX = pad + 408;
-  const colTimeX = pad + contentW - 22;
-
-  ctx.font = `600 12px "${FONTS.mono}", monospace`;
-  ctx.textBaseline = 'middle';
-  drawText(ctx, '#', colIdxX, startY + headerRowH / 2 + 1, ORE.textDim, {
-    shadow: 1,
-    letterSpacing: 0.8,
-  });
-  drawText(ctx, 'OYUNCU', colPlayerX, startY + headerRowH / 2 + 1, ORE.textDim, {
-    shadow: 1,
-    letterSpacing: 0.8,
-  });
-  drawText(ctx, 'ÜRÜN', colProductX, startY + headerRowH / 2 + 1, ORE.textDim, {
-    shadow: 1,
-    letterSpacing: 0.8,
-  });
-  drawText(ctx, 'ZAMAN', colTimeX, startY + headerRowH / 2 + 1, ORE.textDim, {
-    shadow: 1,
-    letterSpacing: 0.8,
-    align: 'right',
-  });
+  const headX = pad + px(9);
+  const playerX = headX + px(16) + px(6); // 48 + 18
+  const productIconX = pad + px(134);
+  const productTextX = productIconX + px(16) + px(5);
+  const timeX = pad + contentW - px(9);
 
   items.forEach((purchase, idx) => {
-    const ry = startY + headerRowH + idx * rowH;
-    if (idx > 0) {
-      drawOreGrooveH(ctx, pad + 18, ry, contentW - 36);
-    }
-
+    const ry = startY + panelPadY + idx * (rowH + rowGap);
     const midY = ry + Math.floor(rowH / 2);
     const meta = getPurchaseMeta(purchase.kind);
 
-    ctx.font = `700 14px "${FONTS.mono}", monospace`;
-    ctx.textBaseline = 'middle';
-    drawText(
-      ctx,
-      String(idx + 1).padStart(2, '0'),
-      colIdxX,
-      midY + 1,
-      idx < 3 ? ORE.accent : ORE.textDim,
-      { shadow: 1 }
-    );
-
-    // Sharp 0px pixelated Minecraft head directly on row surface (NO extra box)
+    // 48x48 crisp pixelated player head directly on panel
     const head = heads[idx];
-    const avatarSize = 30;
-    const avatarY = Math.round(midY - avatarSize / 2);
+    const headSize = px(14); // 42 px (exact integer multiple of U)
     if (head) {
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(head, colPlayerX, avatarY, avatarSize, avatarSize);
+      ctx.drawImage(head, headX, Math.round(midY - headSize / 2), headSize, headSize);
     }
 
-    ctx.font = `700 16px "${FONTS.mono}", monospace`;
-    drawText(
+    setMcFont(ctx, FONT_SIZE.label, 700);
+    ctx.textBaseline = 'middle';
+    drawMcText(
       ctx,
-      truncateTextToWidth(ctx, purchase.player, 270, 0.3),
-      colPlayerX + avatarSize + 14,
-      midY + 1,
-      ORE.textPrimary,
-      { shadow: 1, letterSpacing: 0.3 }
+      truncateText(ctx, purchase.player, productIconX - playerX - px(6)),
+      playerX,
+      midY,
+      MC.text
     );
 
-    // Authentic game pixel icon directly on row (crown / key / shard)
-    drawPixelSprite(
-      ctx,
-      meta.icon.grid,
-      meta.icon.palette,
-      colProductX,
-      Math.round(midY - 12),
-      3
-    );
+    // 16x16 product icon scaled to 48x48 (3x)
+    drawSprite16(ctx, meta.icon, productIconX, Math.round(midY - px(8)), U);
 
-    ctx.font = `600 15px "${FONTS.sans}", sans-serif`;
-    drawText(
-      ctx,
-      truncateTextToWidth(ctx, purchase.product, 350),
-      colProductX + 34,
-      midY + 1,
-      meta.accent ? ORE.accent : ORE.textSecondary,
-      { shadow: 1 }
-    );
+    const timeText = formatRelativeTr(purchase.at);
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    const timeW = Math.ceil(ctx.measureText(timeText).width);
+    drawMcText(ctx, timeText, timeX, midY, MC.textSecondary, 'right');
 
-    ctx.font = `500 13px "${FONTS.mono}", monospace`;
-    drawText(ctx, formatRelativeTr(purchase.at), colTimeX, midY + 1, ORE.textLabel, {
-      shadow: 1,
-      align: 'right',
-    });
+    const maxProdW = timeX - timeW - px(6) - productTextX;
+    drawMcText(
+      ctx,
+      truncateText(ctx, purchase.product, Math.max(px(30), maxProdW)),
+      productTextX,
+      midY,
+      meta.color
+    );
   });
-
-  drawOreFooter(
-    ctx,
-    WIDTH,
-    HEIGHT,
-    `SON ${items.length} MAĞAZA İŞLEMİ`,
-    'market.trduels.com/pages/tesmp',
-    ORE.textLabel
-  );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 4. /market — OreUI Catalog Grid (Unified panel, sharp 0px thumbnails)
+// 4. /market — Featured Store Products Card
 // ============================================================================
 
 export async function renderMarketCard(items: TesmpMarketItem[]): Promise<Buffer> {
-  const WIDTH = 1040;
-  const cols = items.length <= 4 ? 2 : 3;
+  const WIDTH = CARD_WIDTH; // 1080 px
+  const pad = px(10); // 30 px
+  const contentW = WIDTH - pad * 2;
+
+  const probe = createMcCanvas(WIDTH, 200).ctx;
+  const startY = drawHeader(probe, WIDTH, {
+    title: 'TeSMP mağaza',
+    brand: 'market.trduels.com',
+  });
+
+  const cols = 2;
   const rows = Math.max(1, Math.ceil(items.length / cols));
-  const cellH = 176;
-  const gridH = rows * cellH;
-  const HEIGHT = 106 + gridH + 74;
+  const panelPadY = px(10); // 30 px
+  const cellH = px(44); // 132 px
+  const rowGap = px(10); // 30 px
+  const panelH =
+    items.length > 0
+      ? panelPadY * 2 + rows * cellH + (rows - 1) * rowGap
+      : px(36);
+  const HEIGHT = startY + panelH + pad;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
-  drawOreBase(ctx, WIDTH, HEIGHT);
+  drawBackground(ctx, WIDTH, HEIGHT);
 
   const images = await Promise.all(
     items.map((item) => loadRemoteImage(item.image, 6_000))
   );
 
-  const startY = drawOreHeader(ctx, WIDTH, {
-    title: 'TeSMP Mağaza',
-    icon: ICONS.emerald,
-    brandText: 'MARKET.TRDUELS.COM',
+  drawHeader(ctx, WIDTH, {
+    title: 'TeSMP mağaza',
+    brand: 'market.trduels.com',
   });
 
-  const pad = 32;
-  const contentW = WIDTH - pad * 2;
-  const cellW = Math.floor(contentW / cols);
+  drawBevelPanel(ctx, pad, startY, contentW, panelH);
 
-  drawOrePanel(ctx, pad, startY, contentW, gridH, { fill: ORE.surface });
+  if (items.length === 0) {
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'middle';
+    drawMcText(
+      ctx,
+      'Mağaza ürünleri şu anda alınamadı.',
+      pad + px(9),
+      startY + Math.floor(panelH / 2),
+      MC.textSecondary
+    );
+    return canvas.toBuffer('image/png');
+  }
 
-  for (let c = 1; c < cols; c++) {
-    drawOreGrooveV(ctx, pad + c * cellW, startY + 14, gridH - 28);
-  }
-  for (let r = 1; r < rows; r++) {
-    drawOreGrooveH(ctx, pad + 18, startY + r * cellH, contentW - 36);
-  }
+  const innerPadX = px(10);
+  const colGap = px(10);
+  const colW = Math.floor((contentW - innerPadX * 2 - colGap) / cols);
+  const imgSize = px(32); // 96 px
 
   items.forEach((item, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const cx = pad + col * cellW;
-    const cw = col === cols - 1 ? pad + contentW - cx : cellW;
-    const cy = startY + row * cellH;
+    const cx = pad + innerPadX + col * (colW + colGap);
+    const cy = startY + panelPadY + row * (cellH + rowGap);
 
-    // 0px sharp product artwork with thin 2px dark outline
-    const imgSize = 80;
-    const imgX = cx + 22;
-    const imgY = cy + 22;
     const img = images[idx];
-
-    ctx.fillStyle = ORE.borderDark;
-    ctx.fillRect(imgX - 2, imgY - 2, imgSize + 4, imgSize + 4);
-    ctx.fillStyle = ORE.surfaceRecessed;
-    ctx.fillRect(imgX, imgY, imgSize, imgSize);
     if (img) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(img, imgX, imgY, imgSize, imgSize);
       ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, cx, cy + px(6), imgSize, imgSize);
     } else {
-      drawPixelSprite(ctx, ICONS.crown.grid, ICONS.crown.palette, imgX + 16, imgY + 16, 6);
+      drawSprite16(ctx, ICONS_16.crown, cx + px(8), cy + px(14), U);
     }
 
-    const infoX = imgX + imgSize + 16;
-    const infoMaxW = cx + cw - infoX - 20;
+    const textX = cx + imgSize + px(8);
+    const textMaxW = colW - imgSize - px(8);
 
-    ctx.font = `600 12px "${FONTS.mono}", monospace`;
+    setMcFont(ctx, FONT_SIZE.label, 400);
     ctx.textBaseline = 'top';
-    drawText(
+    drawMcText(
       ctx,
-      truncateTextToWidth(ctx, item.section.toLocaleUpperCase('tr-TR'), infoMaxW, 0.6),
-      infoX,
-      imgY + 2,
-      ORE.textLabel,
-      { shadow: 1, letterSpacing: 0.6 }
+      truncateText(ctx, item.section, textMaxW),
+      textX,
+      cy,
+      MC.textSecondary
     );
 
-    ctx.font = `700 17px "${FONTS.sans}", sans-serif`;
-    const nameLines = wrapText(ctx, item.name, infoMaxW, 2);
-    nameLines.forEach((line, li) => {
-      drawText(ctx, line, infoX, imgY + 24 + li * 22, ORE.textPrimary, { shadow: 1 });
-    });
+    setMcFont(ctx, FONT_SIZE.label, 700);
+    drawMcText(
+      ctx,
+      truncateText(ctx, item.name, textMaxW),
+      textX,
+      cy + FONT_SIZE.label + px(2),
+      MC.text
+    );
 
-    // Price row at bottom of cell (sharp tabular mono number + clean ₺)
-    const priceY = cy + cellH - 36;
-    const numStr = item.price.toLocaleString('tr-TR');
-    ctx.font = `700 24px "${FONTS.mono}", monospace`;
-    ctx.textBaseline = 'middle';
-    drawText(ctx, numStr, cx + 22, priceY, ORE.accent, { shadow: 2 });
-    const numW = ctx.measureText(numStr).width;
-    ctx.font = `700 19px "${FONTS.sans}", sans-serif`;
-    drawText(ctx, ` ₺${item.from ? '+' : ''}`, cx + 22 + numW, priceY, ORE.accent, {
-      shadow: 2,
-    });
-
-    if (item.oldPrice != null && item.oldPrice > item.price) {
-      const oldText = formatTry(item.oldPrice);
-      ctx.font = `500 13px "${FONTS.mono}", monospace`;
-      const oldW = ctx.measureText(oldText).width;
-      const rightX = cx + cw - 22;
-      drawText(ctx, oldText, rightX, priceY, ORE.textDim, {
-        shadow: 1,
-        align: 'right',
-      });
-      ctx.fillStyle = ORE.danger;
-      ctx.fillRect(rightX - oldW, priceY, oldW, 2);
-    } else if (item.from) {
-      ctx.font = `600 11px "${FONTS.mono}", monospace`;
-      drawText(ctx, 'BAŞLANGIÇ', cx + cw - 22, priceY, ORE.textDim, {
-        shadow: 1,
-        letterSpacing: 0.6,
-        align: 'right',
-      });
-    }
+    setMcFont(ctx, FONT_SIZE.value, 700);
+    const priceStr = `${formatTry(item.price)}${item.from ? '+' : ''}`;
+    drawMcText(
+      ctx,
+      priceStr,
+      textX,
+      cy + FONT_SIZE.label * 2 + px(6),
+      MC.gold
+    );
   });
-
-  drawOreFooter(
-    ctx,
-    WIDTH,
-    HEIGHT,
-    'RÜTBELER  |  SHARD PAKETLERİ  |  KASA ANAHTARLARI',
-    'market.trduels.com/pages/tesmp',
-    ORE.textLabel
-  );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 5. /guncellemeler — OreUI Changelog & Blog Board
+// 5. /guncellemeler — Changelog & Blog Card
 // ============================================================================
 
 export function renderPostsCard(
@@ -682,97 +530,92 @@ export function renderPostsCard(
   category: 'guncelleme' | 'blog'
 ): Buffer {
   const isUpdates = category === 'guncelleme';
-  const WIDTH = 1040;
-  const pad = 32;
+  const WIDTH = CARD_WIDTH; // 1080 px
+  const pad = px(10); // 30 px
   const contentW = WIDTH - pad * 2;
+  const innerPadX = px(10); // 30 px
+  const innerW = contentW - innerPadX * 2;
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
+  const startY = drawHeader(probe, WIDTH, {
+    title: isUpdates ? 'Son güncellemeler' : 'Blog ve rehberler',
+  });
+
+  const lineH = FONT_SIZE.label + px(3); // 33 px
+  const postGap = px(12); // 36 px
   const prepared = posts.map((post) => {
-    probe.font = `400 14px "${FONTS.sans}", sans-serif`;
-    const summaryLines = wrapText(probe, post.summary, contentW - 52, 3);
-    const height = 58 + summaryLines.length * 22 + 20;
+    setMcFont(probe, FONT_SIZE.label, 400);
+    const summaryLines = wrapText(probe, post.summary, innerW, 3);
+    const height =
+      FONT_SIZE.value +
+      px(3) +
+      FONT_SIZE.label +
+      px(4) +
+      summaryLines.length * lineH;
     return { post, summaryLines, height };
   });
 
-  const listH = prepared.reduce((acc, item) => acc + item.height, 0);
-  const HEIGHT = 106 + listH + 74;
+  const panelPadY = px(10);
+  const panelH =
+    prepared.length > 0
+      ? panelPadY * 2 +
+        prepared.reduce((sum, item) => sum + item.height, 0) +
+        (prepared.length - 1) * postGap
+      : px(36);
+  const HEIGHT = startY + panelH + pad;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
-  drawOreBase(ctx, WIDTH, HEIGHT);
+  drawBackground(ctx, WIDTH, HEIGHT);
 
-  const startY = drawOreHeader(ctx, WIDTH, {
-    title: isUpdates ? 'Son Güncellemeler' : 'Blog & Rehberler',
-    icon: ICONS.book,
+  drawHeader(ctx, WIDTH, {
+    title: isUpdates ? 'Son güncellemeler' : 'Blog ve rehberler',
   });
 
-  drawOrePanel(ctx, pad, startY, contentW, listH, { fill: ORE.surface });
+  drawBevelPanel(ctx, pad, startY, contentW, panelH);
 
-  let cursorY = startY;
-  prepared.forEach(({ post, summaryLines, height }, idx) => {
-    if (idx > 0) {
-      drawOreGrooveH(ctx, pad + 20, cursorY, contentW - 40);
-    }
-
-    const dateStr = formatDateTr(post.published_at);
-    ctx.font = `500 13px "${FONTS.mono}", monospace`;
+  let cursorY = startY + panelPadY;
+  prepared.forEach(({ post, summaryLines, height }) => {
     ctx.textBaseline = 'top';
-    drawText(ctx, dateStr, pad + contentW - 24, cursorY + 24, ORE.textLabel, {
-      shadow: 1,
-      align: 'right',
-    });
-
-    const dateW = Math.ceil(ctx.measureText(dateStr).width);
-    let titleMaxW = contentW - 48 - dateW - 18;
-
-    if (post.version_label) {
-      const verStr = `v${post.version_label}`;
-      ctx.font = `600 12px "${FONTS.mono}", monospace`;
-      const verW = Math.ceil(measureSpacedText(ctx, verStr, 0.8)) + 20;
-      const verX = pad + contentW - 24 - dateW - 12 - verW;
-      drawOreBadge(ctx, verX, cursorY + 18, verStr, {
-        fill: ORE.accentBg,
-        border: ORE.accentBorder,
-        textColor: ORE.accent,
-        height: 24,
-      });
-      titleMaxW = verX - (pad + 24) - 16;
-    }
-
-    ctx.font = `700 18px "${FONTS.sans}", sans-serif`;
-    ctx.textBaseline = 'top';
-    drawText(
+    setMcFont(ctx, FONT_SIZE.value, 700);
+    drawMcText(
       ctx,
-      truncateTextToWidth(ctx, post.title, titleMaxW),
-      pad + 24,
-      cursorY + 20,
-      ORE.textPrimary,
-      { shadow: 1 }
+      truncateText(ctx, post.title, innerW),
+      pad + innerPadX,
+      cursorY,
+      MC.text
     );
 
-    ctx.font = `400 14px "${FONTS.sans}", sans-serif`;
+    const metaY = cursorY + FONT_SIZE.value + px(3);
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    const dateStr = formatDateTr(post.published_at);
+    if (post.version_label) {
+      const ver = `v${post.version_label}`;
+      drawMcText(ctx, ver, pad + innerPadX, metaY, MC.gold);
+      const verW = Math.ceil(ctx.measureText(ver).width);
+      drawMcText(
+        ctx,
+        `  ·  ${dateStr}`,
+        pad + innerPadX + verW,
+        metaY,
+        MC.textSecondary
+      );
+    } else {
+      drawMcText(ctx, dateStr, pad + innerPadX, metaY, MC.textSecondary);
+    }
+
+    const bodyStartY = metaY + FONT_SIZE.label + px(4);
     summaryLines.forEach((line, li) => {
-      drawText(ctx, line, pad + 24, cursorY + 50 + li * 22, ORE.textSecondary, {
-        shadow: 1,
-      });
+      drawMcText(ctx, line, pad + innerPadX, bodyStartY + li * lineH, MC.textSecondary);
     });
 
-    cursorY += height;
+    cursorY += height + postGap;
   });
-
-  drawOreFooter(
-    ctx,
-    WIDTH,
-    HEIGHT,
-    isUpdates ? 'TESMP GÜNCELLEME NOTLARI' : 'TESMP BLOG & REHBER ARŞİVİ',
-    isUpdates ? 'tesmp.net/guncellemeler' : 'tesmp.net/blog',
-    ORE.textLabel
-  );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 6. /kurallar — OreUI Rules Tablet (Unified 2-col panel, crisp etched grooves)
+// 6. /kurallar — Rules Card (1-col clean list at 24px+ min font)
 // ============================================================================
 
 interface ParsedRule {
@@ -806,97 +649,85 @@ function parseRules(content: string): { intro: string; rules: ParsedRule[] } {
   return { intro, rules };
 }
 
+function toSentenceTitle(raw: string): string {
+  const lower = raw.toLocaleLowerCase('tr-TR');
+  return lower.charAt(0).toLocaleUpperCase('tr-TR') + lower.slice(1);
+}
+
 export function renderRulesCard(page: TesmpPage): Buffer {
   const { intro, rules } = parseRules(page.content);
-  const WIDTH = 1040;
-  const pad = 32;
+  const WIDTH = CARD_WIDTH; // 1080 px
+  const pad = px(10); // 30 px
   const contentW = WIDTH - pad * 2;
-  const cols = 2;
-  const colW = Math.floor(contentW / cols);
+  const innerPadX = px(10);
+  const innerW = contentW - innerPadX * 2;
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
-  probe.font = `400 14px "${FONTS.sans}", sans-serif`;
-
-  const prepared = rules.map((rule) => ({
-    rule,
-    lines: wrapText(probe, rule.body, colW - 52, 4),
-  }));
-
-  const rows = Math.max(1, Math.ceil(prepared.length / cols));
-  const rowHeights: number[] = [];
-  for (let r = 0; r < rows; r++) {
-    const left = prepared[r * 2];
-    const right = prepared[r * 2 + 1];
-    const maxLines = Math.max(left?.lines.length ?? 1, right?.lines.length ?? 1);
-    rowHeights.push(Math.max(90, 52 + maxLines * 21 + 18));
-  }
-
-  const gridH = rowHeights.reduce((a, b) => a + b, 0);
-  const HEIGHT = 130 + gridH + 74;
-
-  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
-  drawOreBase(ctx, WIDTH, HEIGHT);
-
-  const startY = drawOreHeader(ctx, WIDTH, {
-    title: page.title || 'Oyun Kuralları',
+  const startY = drawHeader(probe, WIDTH, {
+    title: page.title || 'Oyun kuralları',
     subtitle: intro || 'Oyuna girerek bu kuralları kabul etmiş sayılırsın.',
-    icon: ICONS.shield,
   });
 
-  drawOrePanel(ctx, pad, startY, contentW, gridH, { fill: ORE.surface });
-  drawOreGrooveV(ctx, pad + colW, startY + 14, gridH - 28);
+  const lineH = FONT_SIZE.label + px(3); // 33 px
+  const ruleGap = px(8); // 24 px
+  const prepared = rules.map((rule) => {
+    setMcFont(probe, FONT_SIZE.label, 400);
+    const bodyLines = wrapText(probe, rule.body, innerW, 3);
+    const height = FONT_SIZE.label + px(2) + bodyLines.length * lineH;
+    return { rule, bodyLines, height };
+  });
 
-  let cursorY = startY;
-  for (let r = 0; r < rows; r++) {
-    const rh = rowHeights[r];
-    if (r > 0) drawOreGrooveH(ctx, pad + 18, cursorY, contentW - 36);
+  const panelPadY = px(10);
+  const panelH =
+    panelPadY * 2 +
+    prepared.reduce((sum, item) => sum + item.height, 0) +
+    Math.max(0, prepared.length - 1) * ruleGap;
+  const HEIGHT = startY + panelH + pad;
 
-    for (let c = 0; c < cols; c++) {
-      const item = prepared[r * cols + c];
-      if (!item) continue;
+  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
+  drawBackground(ctx, WIDTH, HEIGHT);
 
-      const rx = pad + c * colW;
+  drawHeader(ctx, WIDTH, {
+    title: page.title || 'Oyun kuralları',
+    subtitle: intro || 'Oyuna girerek bu kuralları kabul etmiş sayılırsın.',
+  });
 
-      ctx.font = `700 15px "${FONTS.mono}", monospace`;
-      ctx.textBaseline = 'top';
-      drawText(ctx, `${item.rule.number}.`, rx + 24, cursorY + 20, ORE.accent, {
-        shadow: 1,
-      });
+  drawBevelPanel(ctx, pad, startY, contentW, panelH);
 
-      ctx.font = `700 15px "${FONTS.mono}", monospace`;
-      drawText(
+  let cursorY = startY + panelPadY;
+  ctx.textBaseline = 'top';
+  prepared.forEach(({ rule, bodyLines, height }) => {
+    setMcFont(ctx, FONT_SIZE.label, 700);
+    const numStr = `${rule.number}. `;
+    drawMcText(ctx, numStr, pad + innerPadX, cursorY, MC.gold);
+    const numW = Math.ceil(ctx.measureText(numStr).width);
+    drawMcText(
+      ctx,
+      toSentenceTitle(rule.title),
+      pad + innerPadX + numW,
+      cursorY,
+      MC.text
+    );
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    bodyLines.forEach((line, li) => {
+      drawMcText(
         ctx,
-        truncateTextToWidth(ctx, item.rule.title, colW - 76, 0.5),
-        rx + 54,
-        cursorY + 20,
-        ORE.textPrimary,
-        { shadow: 1, letterSpacing: 0.5 }
+        line,
+        pad + innerPadX,
+        cursorY + FONT_SIZE.label + px(2) + li * lineH,
+        MC.textSecondary
       );
+    });
 
-      ctx.font = `400 14px "${FONTS.sans}", sans-serif`;
-      item.lines.forEach((line, li) => {
-        drawText(ctx, line, rx + 24, cursorY + 48 + li * 21, ORE.textSecondary, {
-          shadow: 1,
-        });
-      });
-    }
-    cursorY += rh;
-  }
-
-  drawOreFooter(
-    ctx,
-    WIDTH,
-    HEIGHT,
-    'İTİRAZ VE BİLDİRİMLER İÇİN DISCORD SUNUCUMUZDAN ULAŞABİLİRSİN',
-    'tesmp.net/s/oyun-kurallari',
-    ORE.textLabel
-  );
+    cursorY += height + ruleGap;
+  });
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 7. /modlar — OreUI Banned vs Allowed Mods Board
+// 7. /modlar — Banned & Allowed Mods Card (Two top-level beveled panels)
 // ============================================================================
 
 interface ModSectionBlock {
@@ -942,7 +773,10 @@ function parseModsMarkdown(body: string): {
     if (mode === 'intro') continue;
 
     if (!current) {
-      current = { heading: mode === 'banned' ? 'Yasaklı' : 'İzin Verilen', bullets: [] };
+      current = {
+        heading: mode === 'banned' ? 'Yasaklı' : 'İzin verilen',
+        bullets: [],
+      };
       if (mode === 'banned') banned.push(current);
       else allowed.push(current);
     }
@@ -955,128 +789,104 @@ function parseModsMarkdown(body: string): {
 
 export function renderModsCard(post: TesmpPostDetail): Buffer {
   const { banned, allowed } = parseModsMarkdown(post.body);
-  const WIDTH = 1040;
-  const pad = 32;
+  const WIDTH = CARD_WIDTH; // 1080 px
+  const pad = px(10); // 30 px
+  const gap = px(8); // 24 px
   const contentW = WIDTH - pad * 2;
-  const colW = Math.floor(contentW / 2);
+  const innerPadX = px(10);
+  const innerW = contentW - innerPadX * 2;
+  const lineH = FONT_SIZE.label + px(3); // 33 px
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
-
-  const measureColumn = (blocks: ModSectionBlock[]): {
-    totalH: number;
-    measured: Array<{ heading: string; wrappedBullets: string[][] }>;
-  } => {
-    let h = 62;
-    const measured = blocks.map((block) => {
-      h += 28;
-      probe.font = `400 14px "${FONTS.sans}", sans-serif`;
-      const wrappedBullets = block.bullets.map((b) => {
-        const lines = wrapText(probe, b, colW - 60, 4);
-        h += lines.length * 20 + 8;
-        return lines;
-      });
-      h += 12;
-      return { heading: block.heading, wrappedBullets };
-    });
-    return { totalH: h + 14, measured };
-  };
-
-  const leftCol = measureColumn(banned);
-  const rightCol = measureColumn(allowed);
-  const panelH = Math.max(leftCol.totalH, rightCol.totalH, 390);
-  const HEIGHT = 130 + panelH + 74;
-
-  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
-  drawOreBase(ctx, WIDTH, HEIGHT);
-
-  const startY = drawOreHeader(ctx, WIDTH, {
-    title: 'Yasaklı ve İzin Verilen Modlar',
-    subtitle: 'Haksız avantaj sağlayan tüm hile, radar ve otomasyon modları yasaktır.',
-    icon: ICONS.anvil,
+  const startY = drawHeader(probe, WIDTH, {
+    title: 'Mod kuralları',
   });
 
-  drawOrePanel(ctx, pad, startY, contentW, panelH, { fill: ORE.surface });
-  drawOreGrooveV(ctx, pad + colW, startY + 16, panelH - 32);
-
-  const drawColumn = (
-    x: number,
-    badgeText: string,
-    semanticColor: string,
-    semanticText: string,
-    semanticBg: string,
-    semanticBorder: string,
-    measured: Array<{ heading: string; wrappedBullets: string[][] }>
-  ): void => {
-    drawOreBadge(ctx, x + 24, startY + 20, badgeText, {
-      fill: semanticBg,
-      border: semanticBorder,
-      textColor: semanticText,
-      dotColor: semanticColor,
-      height: 26,
+  const measurePanel = (blocks: ModSectionBlock[]) => {
+    let h = px(10) + FONT_SIZE.value + px(8); // top pad + panel heading + gap
+    setMcFont(probe, FONT_SIZE.label, 400);
+    const measured = blocks.map((block) => {
+      h += FONT_SIZE.label + px(3); // subheading
+      const wrappedBullets = block.bullets.map((b) => {
+        const lines = wrapText(probe, `- ${b}`, innerW, 3);
+        h += lines.length * lineH + px(2);
+        return lines;
+      });
+      h += px(6);
+      return { heading: block.heading, wrappedBullets };
     });
+    return { height: h + px(6), measured };
+  };
 
-    let cy = startY + 62;
+  const bannedPanel = measurePanel(banned);
+  const allowedPanel = measurePanel(allowed);
+  const HEIGHT = startY + bannedPanel.height + gap + allowedPanel.height + pad;
+
+  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
+  drawBackground(ctx, WIDTH, HEIGHT);
+
+  drawHeader(ctx, WIDTH, {
+    title: 'Mod kuralları',
+  });
+
+  const drawModsPanel = (
+    y: number,
+    height: number,
+    heading: string,
+    headingColor: string,
+    blocks: Array<{ heading: string; wrappedBullets: string[][] }>
+  ): void => {
+    drawBevelPanel(ctx, pad, y, contentW, height);
     ctx.textBaseline = 'top';
 
-    for (const block of measured) {
-      ctx.font = `700 14px "${FONTS.mono}", monospace`;
-      drawText(ctx, block.heading.toLocaleUpperCase('tr-TR'), x + 24, cy, ORE.textPrimary, {
-        shadow: 1,
-        letterSpacing: 0.5,
-      });
-      cy += 28;
+    let cy = y + px(10);
+    setMcFont(ctx, FONT_SIZE.value, 700);
+    drawMcText(ctx, heading, pad + innerPadX, cy, headingColor);
+    cy += FONT_SIZE.value + px(8);
 
-      ctx.font = `400 14px "${FONTS.sans}", sans-serif`;
+    for (const block of blocks) {
+      setMcFont(ctx, FONT_SIZE.label, 700);
+      drawMcText(ctx, block.heading, pad + innerPadX, cy, MC.text);
+      cy += FONT_SIZE.label + px(3);
+
+      setMcFont(ctx, FONT_SIZE.label, 400);
       for (const bulletLines of block.wrappedBullets) {
-        // Sharp 4x4 pixel square bullet
-        ctx.fillStyle = semanticColor;
-        ctx.fillRect(x + 25, cy + 7, 4, 4);
-
         bulletLines.forEach((line, li) => {
-          drawText(ctx, line, x + 38, cy + li * 20, ORE.textSecondary, {
-            shadow: 1,
-          });
+          drawMcText(
+            ctx,
+            line,
+            pad + innerPadX,
+            cy + li * lineH,
+            MC.textSecondary
+          );
         });
-        cy += bulletLines.length * 20 + 8;
+        cy += bulletLines.length * lineH + px(2);
       }
-      cy += 12;
+      cy += px(6);
     }
   };
 
-  drawColumn(
-    pad,
-    'YASAKLI MODLAR',
-    ORE.danger,
-    '#F29CA3',
-    ORE.dangerBg,
-    ORE.dangerBorder,
-    leftCol.measured
+  drawModsPanel(
+    startY,
+    bannedPanel.height,
+    'Yasaklı modlar',
+    MC.red,
+    bannedPanel.measured
   );
 
-  drawColumn(
-    pad + colW,
-    'İZİN VERİLENLER & XAERO',
-    ORE.online,
-    ORE.onlineShine,
-    ORE.onlineBg,
-    ORE.onlineBorder,
-    rightCol.measured
-  );
-
-  drawOreFooter(
-    ctx,
-    WIDTH,
-    HEIGHT,
-    'EMİN OLMADIĞIN MODLARI KULLANMADAN ÖNCE YETKİLİLERE SOR',
-    'tesmp.net/blog/yasakli-modlar',
-    ORE.textLabel
+  drawModsPanel(
+    startY + bannedPanel.height + gap,
+    allowedPanel.height,
+    'İzin verilen modlar',
+    MC.green,
+    allowedPanel.measured
   );
 
   return canvas.toBuffer('image/png');
 }
 
 // ============================================================================
-// 8. /oyunkomutlari — OreUI In-Game Commands Reference
+// 8. /oyunkomutlari — In-Game Commands Reference
 // ============================================================================
 
 export interface CommandSection {
@@ -1134,166 +944,111 @@ export function renderCommandDetailCard(options: {
   subtitle?: string;
   entries: Array<{ section?: string; line: string }>;
 }): Buffer {
-  const WIDTH = 1040;
-  const pad = 32;
+  const WIDTH = CARD_WIDTH; // 1080 px
+  const pad = px(10); // 30 px
   const contentW = WIDTH - pad * 2;
+  const innerPadX = px(10);
+  const innerW = contentW - innerPadX * 2;
+  const lineH = FONT_SIZE.label + px(3); // 33 px
+  const rowGap = px(7); // 21 px
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
-  const prepared = options.entries.slice(0, 16).map((entry) => {
-    const { cmd, desc } = splitCommandLine(entry.line);
-    probe.font = `400 14px "${FONTS.sans}", sans-serif`;
-    const descMaxW = cmd ? contentW - 350 : contentW - 48;
-    const descLines = wrapText(probe, desc, Math.max(260, descMaxW), 2);
-    const height = Math.max(48, 22 + descLines.length * 20);
-    return { section: entry.section, cmd, descLines, height };
+  const cleanTitle = toSentenceTitle(options.title);
+  const startY = drawHeader(probe, WIDTH, {
+    title: cleanTitle,
+    subtitle: options.subtitle,
   });
 
-  const listH = prepared.reduce((a, b) => a + b.height, 0);
-  const HEIGHT = 130 + listH + 74;
+  const prepared = options.entries.slice(0, 14).map((entry) => {
+    const { cmd, desc } = splitCommandLine(entry.line);
+    setMcFont(probe, FONT_SIZE.label, 400);
+    const descLines = wrapText(probe, desc, innerW, 2);
+    const height = cmd
+      ? FONT_SIZE.label + px(2) + descLines.length * lineH
+      : descLines.length * lineH;
+    return { cmd, descLines, height };
+  });
+
+  const panelPadY = px(10);
+  const panelH =
+    prepared.length > 0
+      ? panelPadY * 2 +
+        prepared.reduce((a, b) => a + b.height, 0) +
+        (prepared.length - 1) * rowGap
+      : px(36);
+  const HEIGHT = startY + panelH + pad;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
-  drawOreBase(ctx, WIDTH, HEIGHT);
+  drawBackground(ctx, WIDTH, HEIGHT);
 
-  const startY = drawOreHeader(ctx, WIDTH, {
-    title: options.title,
+  drawHeader(ctx, WIDTH, {
+    title: cleanTitle,
     subtitle: options.subtitle,
-    icon: ICONS.book,
-    badge: {
-      text: options.badge,
-      fill: ORE.surfaceRaised,
-      border: '#353542',
-      textColor: ORE.textLabel,
-    },
   });
 
-  drawOrePanel(ctx, pad, startY, contentW, listH, { fill: ORE.surface });
+  drawBevelPanel(ctx, pad, startY, contentW, panelH);
 
-  let cursorY = startY;
-  prepared.forEach((item, idx) => {
-    if (idx > 0) {
-      drawOreGrooveH(ctx, pad + 18, cursorY, contentW - 36);
-    }
-
+  let cursorY = startY + panelPadY;
+  ctx.textBaseline = 'top';
+  prepared.forEach((item) => {
     if (item.cmd) {
-      ctx.font = `700 14px "${FONTS.mono}", monospace`;
-      ctx.textBaseline = 'middle';
-      drawText(
+      setMcFont(ctx, FONT_SIZE.label, 700);
+      drawMcText(
         ctx,
-        truncateTextToWidth(ctx, item.cmd, 290, 0.2),
-        pad + 22,
-        cursorY + item.height / 2 + 1,
-        ORE.accent,
-        { shadow: 1, letterSpacing: 0.2 }
+        truncateText(ctx, item.cmd, innerW),
+        pad + innerPadX,
+        cursorY,
+        MC.gold
       );
-
-      const descX = pad + 324;
-      ctx.font = `400 14px "${FONTS.sans}", sans-serif`;
-      ctx.textBaseline = 'top';
-      const blockH = item.descLines.length * 20;
-      const startTextY = cursorY + Math.floor((item.height - blockH) / 2);
+      setMcFont(ctx, FONT_SIZE.label, 400);
       item.descLines.forEach((l, li) => {
-        drawText(ctx, l, descX, startTextY + li * 20, ORE.textSecondary, {
-          shadow: 1,
-        });
+        drawMcText(
+          ctx,
+          l,
+          pad + innerPadX,
+          cursorY + FONT_SIZE.label + px(2) + li * lineH,
+          MC.text
+        );
       });
     } else {
-      ctx.font = `400 14px "${FONTS.sans}", sans-serif`;
-      ctx.textBaseline = 'top';
-      const blockH = item.descLines.length * 20;
-      const startTextY = cursorY + Math.floor((item.height - blockH) / 2);
+      setMcFont(ctx, FONT_SIZE.label, 400);
       item.descLines.forEach((l, li) => {
-        drawText(ctx, l, pad + 22, startTextY + li * 20, ORE.textLabel, {
-          shadow: 1,
-        });
+        drawMcText(
+          ctx,
+          l,
+          pad + innerPadX,
+          cursorY + li * lineH,
+          MC.textSecondary
+        );
       });
     }
 
-    if (item.section) {
-      ctx.font = `600 11px "${FONTS.mono}", monospace`;
-      ctx.textBaseline = 'middle';
-      drawText(
-        ctx,
-        item.section,
-        pad + contentW - 22,
-        cursorY + item.height / 2 + 1,
-        ORE.textDim,
-        { shadow: 1, align: 'right' }
-      );
-    }
-
-    cursorY += item.height;
+    cursorY += item.height + rowGap;
   });
-
-  drawOreFooter(
-    ctx,
-    WIDTH,
-    HEIGHT,
-    `${options.entries.length} KOMUT / NOT LİSTELENDİ`,
-    'tesmp.net/s/komutlar',
-    ORE.textLabel
-  );
 
   return canvas.toBuffer('image/png');
 }
 
 export function renderCommandsOverviewCard(sections: CommandSection[]): Buffer {
-  const WIDTH = 1040;
-  const pad = 32;
+  const WIDTH = CARD_WIDTH; // 1080 px
+  const pad = px(10); // 30 px
   const contentW = WIDTH - pad * 2;
-  const cols = 3;
-  const cellW = Math.floor(contentW / cols);
-  const rows = Math.max(1, Math.ceil(sections.length / cols));
-  const cellH = 128;
-  const gridH = rows * cellH;
-  const HEIGHT = 130 + gridH + 74;
+  const innerPadX = px(10);
+  const cols = 2;
+  const colGap = px(10);
+  const colW = Math.floor((contentW - innerPadX * 2 - colGap) / cols);
+  const lineH = FONT_SIZE.label + px(3); // 33 px
 
-  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
-  drawOreBase(ctx, WIDTH, HEIGHT);
-
-  const startY = drawOreHeader(ctx, WIDTH, {
-    title: 'Oyun İçi Komutlar',
-    subtitle:
-      'Detaylı açıklamalar için /oyunkomutlari kategori:<başlık> veya ara:<kelime> kullan.',
-    icon: ICONS.book,
+  const probe = createMcCanvas(WIDTH, 200).ctx;
+  const startY = drawHeader(probe, WIDTH, {
+    title: 'Oyun içi komutlar',
+    subtitle: 'Detay için kategori seç veya kelime ara.',
   });
 
-  drawOrePanel(ctx, pad, startY, contentW, gridH, { fill: ORE.surface });
-
-  for (let c = 1; c < cols; c++) {
-    drawOreGrooveV(ctx, pad + c * cellW, startY + 14, gridH - 28);
-  }
-  for (let r = 1; r < rows; r++) {
-    drawOreGrooveH(ctx, pad + 18, startY + r * cellH, contentW - 36);
-  }
-
-  sections.forEach((section, idx) => {
-    const col = idx % cols;
-    const row = Math.floor(idx / cols);
-    const cx = pad + col * cellW;
-    const cw = col === cols - 1 ? pad + contentW - cx : cellW;
-    const cy = startY + row * cellH;
-
+  const prepared = sections.map((section) => {
     const cmdOnly = section.lines
       .map((l) => splitCommandLine(l).cmd)
       .filter((c): c is string => Boolean(c));
-
-    ctx.font = `700 13px "${FONTS.mono}", monospace`;
-    ctx.textBaseline = 'top';
-    drawText(
-      ctx,
-      truncateTextToWidth(ctx, section.title, cw - 62, 0.5),
-      cx + 20,
-      cy + 18,
-      ORE.accent,
-      { shadow: 1, letterSpacing: 0.5 }
-    );
-
-    ctx.font = `600 12px "${FONTS.mono}", monospace`;
-    drawText(ctx, String(cmdOnly.length), cx + cw - 20, cy + 18, ORE.textDim, {
-      shadow: 1,
-      align: 'right',
-    });
-
     const cleanCommands = [
       ...new Set(
         cmdOnly.map((c) =>
@@ -1305,26 +1060,67 @@ export function renderCommandsOverviewCard(sections: CommandSection[]): Buffer {
         )
       ),
     ];
-    const preview = cleanCommands.join(' · ');
-    ctx.font = `400 12.5px "${FONTS.mono}", monospace`;
-    const previewLines = wrapText(ctx, preview, cw - 40, 3).map((line) =>
-      line.replace(/\s*·\s*$/, '').replace(/^\s*·\s*/, '')
+    setMcFont(probe, FONT_SIZE.label, 400);
+    const previewLines = wrapText(probe, cleanCommands.join(', '), colW, 3).map(
+      (line) => line.replace(/,\s*$/, '')
     );
-    previewLines.forEach((line, li) => {
-      drawText(ctx, line, cx + 20, cy + 46 + li * 21, ORE.textSecondary, {
-        shadow: 1,
-      });
-    });
+    return {
+      title: toSentenceTitle(section.title),
+      previewLines,
+      height: FONT_SIZE.label + px(3) + previewLines.length * lineH,
+    };
   });
 
-  drawOreFooter(
-    ctx,
-    WIDTH,
-    HEIGHT,
-    `${sections.length} KATEGORİ  |  DETAY İÇİN KATEGORİ SEÇ`,
-    'tesmp.net/s/komutlar',
-    ORE.textLabel
-  );
+  const rows = Math.max(1, Math.ceil(prepared.length / cols));
+  const rowGap = px(10);
+  const rowHeights: number[] = [];
+  for (let r = 0; r < rows; r++) {
+    const left = prepared[r * 2];
+    const right = prepared[r * 2 + 1];
+    rowHeights.push(Math.max(left?.height ?? 0, right?.height ?? 0));
+  }
+
+  const panelPadY = px(10);
+  const panelH =
+    panelPadY * 2 +
+    rowHeights.reduce((a, b) => a + b, 0) +
+    Math.max(0, rows - 1) * rowGap;
+  const HEIGHT = startY + panelH + pad;
+
+  const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
+  drawBackground(ctx, WIDTH, HEIGHT);
+
+  drawHeader(ctx, WIDTH, {
+    title: 'Oyun içi komutlar',
+    subtitle: 'Detay için kategori seç veya kelime ara.',
+  });
+
+  drawBevelPanel(ctx, pad, startY, contentW, panelH);
+
+  let cursorY = startY + panelPadY;
+  ctx.textBaseline = 'top';
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const item = prepared[r * cols + c];
+      if (!item) continue;
+      const cx = pad + innerPadX + c * (colW + colGap);
+
+      setMcFont(ctx, FONT_SIZE.label, 700);
+      drawMcText(ctx, truncateText(ctx, item.title, colW), cx, cursorY, MC.gold);
+
+      setMcFont(ctx, FONT_SIZE.label, 400);
+      item.previewLines.forEach((line, li) => {
+        drawMcText(
+          ctx,
+          line,
+          cx,
+          cursorY + FONT_SIZE.label + px(3) + li * lineH,
+          MC.textSecondary
+        );
+      });
+    }
+    cursorY += rowHeights[r] + rowGap;
+  }
 
   return canvas.toBuffer('image/png');
 }

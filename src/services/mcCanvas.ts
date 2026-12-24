@@ -16,82 +16,51 @@ const FONTS_DIR = resolve(__dirname, '..', '..', 'assets', 'fonts');
 
 let fontsInitialized = false;
 
-export const FONTS = {
-  pixel: 'Pixelify Sans',
-  mono: 'JetBrains Mono',
-  sans: 'Inter',
+/**
+ * Strict integer base pixel unit (Minecraft GUI Scale 3).
+ * Every border, bevel, shadow, icon pixel, font size, and spacing is an exact multiple of U.
+ */
+export const U = 3;
+export const px = (units: number): number => units * U;
+
+export const CARD_WIDTH = px(360); // 1080 px
+
+export const FONT_FAMILY = 'Monocraft';
+
+/**
+ * Maximum 3 font sizes across the entire design system (min 24 px at 1080 px width).
+ */
+export const FONT_SIZE = {
+  title: px(16), // 48 px
+  value: px(12), // 36 px
+  label: px(8),  // 24 px
 } as const;
 
 /**
- * Authentic Mojang / Minecraft Launcher & OreUI Dark Palette
- * - Zero rounded corners (0px sharp pixel geometry)
- * - Uniform neutral deepslate/obsidian borders (no rainbow neon stripes)
- * - Single brand accent (#F0C14B) + authentic in-game pixel icon colors
+ * Exact Minecraft In-Game UI Palette (Inventory / Tooltip / Scoreboard).
+ * No other UI colors allowed.
  */
-export const ORE = {
-  bg: '#141418',
-  surface: '#1C1C22',
-  surfaceRaised: '#25252D',
-  surfaceRecessed: '#16161B',
-
-  borderDark: '#0A0A0D',
-  bevelLight: '#2E2E38',
-  bevelShadow: '#111116',
-  grooveDark: '#0E0E12',
-  grooveLight: '#282832',
-
-  // Single server brand accent (TeSMP Gold)
-  accent: '#F0C14B',
-  accentLight: '#F8DF95',
-  accentBg: '#2A2416',
-  accentBorder: '#574823',
-
-  // Typography hierarchy
-  textPrimary: '#FFFFFF',
-  textSecondary: '#D6D6DF',
-  textLabel: '#9A9AA6',
-  textDim: '#71717E',
-  textShadow: '#09090C',
-
-  // Restrained semantic states (Minecraft XP green / Redstone muted red / Gold)
-  online: '#52C466',
-  onlineShine: '#8CE69B',
-  onlineBg: '#17291C',
-  onlineBorder: '#2C5636',
-
-  danger: '#E06C75',
-  dangerBg: '#2B181B',
-  dangerBorder: '#5A2C32',
-
-  warning: '#E5B552',
-  warningBg: '#2A2315',
-  warningBorder: '#574520',
-
-  xpTrack: '#121216',
+export const MC = {
+  bg: '#1D1D21',
+  panel: '#2B2B30',
+  bevelLight: '#4A4A52',
+  bevelDark: '#0E0E10',
+  text: '#FFFFFF',
+  textSecondary: '#AAAAAA',
+  gold: '#FFAA00',
+  green: '#55FF55',
+  red: '#FF5555',
 } as const;
 
 export function ensureFontsRegistered(): void {
   if (fontsInitialized) return;
   fontsInitialized = true;
 
-  const fontFiles: Array<[string, string]> = [
-    ['PixelifySans-Regular.ttf', FONTS.pixel],
-    ['PixelifySans-SemiBold.ttf', FONTS.pixel],
-    ['PixelifySans-Bold.ttf', FONTS.pixel],
-    ['JetBrainsMono-Regular.ttf', FONTS.mono],
-    ['JetBrainsMono-Medium.ttf', FONTS.mono],
-    ['JetBrainsMono-SemiBold.ttf', FONTS.mono],
-    ['JetBrainsMono-Bold.ttf', FONTS.mono],
-    ['Inter-Regular.ttf', FONTS.sans],
-    ['Inter-Medium.ttf', FONTS.sans],
-    ['Inter-SemiBold.ttf', FONTS.sans],
-    ['Inter-Bold.ttf', FONTS.sans],
-  ];
-
-  for (const [file, family] of fontFiles) {
+  const files = ['Monocraft.ttf', 'Monocraft-Bold.ttf'];
+  for (const file of files) {
     const fullPath = resolve(FONTS_DIR, file);
     if (existsSync(fullPath)) {
-      GlobalFonts.registerFromPath(fullPath, family);
+      GlobalFonts.registerFromPath(fullPath, FONT_FAMILY);
     }
   }
 }
@@ -107,8 +76,91 @@ export function createMcCanvas(
   return { canvas, ctx };
 }
 
-export function formatNumber(n: number): string {
+export function setMcFont(
+  ctx: SKRSContext2D,
+  size: number,
+  weight: 400 | 700 = 400
+): void {
+  ctx.font = `${weight} ${size}px "${FONT_FAMILY}"`;
+}
+
+/**
+ * Draws crisp Minecraft text with hard 1U right/bottom drop shadow, zero blur, zero letter-spacing.
+ */
+export function drawMcText(
+  ctx: SKRSContext2D,
+  text: string,
+  x: number,
+  y: number,
+  color: string = MC.text,
+  align: 'left' | 'right' | 'center' = 'left'
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  ctx.textAlign = align;
+  ctx.fillStyle = MC.bevelDark;
+  ctx.fillText(text, rx + U, ry + U);
+  ctx.fillStyle = color;
+  ctx.fillText(text, rx, ry);
+}
+
+/**
+ * Draws a flat #1D1D21 Minecraft background with 0px sharp corners.
+ */
+export function drawBackground(
+  ctx: SKRSContext2D,
+  width: number,
+  height: number
+): void {
+  ctx.fillStyle = MC.bg;
+  ctx.fillRect(0, 0, width, height);
+}
+
+/**
+ * Draws a single-level Minecraft inventory panel:
+ * top-left 1U bevelLight (#4A4A52), bottom-right 1U bevelDark (#0E0E10), fill #2B2B30.
+ */
+export function drawBevelPanel(
+  ctx: SKRSContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const rw = Math.round(w);
+  const rh = Math.round(h);
+
+  // Fill
+  ctx.fillStyle = MC.panel;
+  ctx.fillRect(rx, ry, rw, rh);
+
+  // Top & Left light bevel (1U)
+  ctx.fillStyle = MC.bevelLight;
+  ctx.fillRect(rx, ry, rw - U, U);
+  ctx.fillRect(rx, ry, U, rh - U);
+
+  // Bottom & Right dark bevel (1U)
+  ctx.fillStyle = MC.bevelDark;
+  ctx.fillRect(rx + U, ry + rh - U, rw - U, U);
+  ctx.fillRect(rx + rw - U, ry + U, U, rh - U);
+
+  // Corner neutral pixels (classic MC bevel transition)
+  ctx.fillStyle = MC.panel;
+  ctx.fillRect(rx + rw - U, ry, U, U);
+  ctx.fillRect(rx, ry + rh - U, U, U);
+}
+
+export function formatInt(n: number): string {
   return Math.round(n).toLocaleString('tr-TR');
+}
+
+export function formatDecimal(n: number, digits = 2): string {
+  return n.toLocaleString('tr-TR', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
 }
 
 export function formatPlaytime(totalSeconds: number): string {
@@ -117,16 +169,16 @@ export function formatPlaytime(totalSeconds: number): string {
   const hours = Math.floor((safe % 86_400) / 3_600);
   const minutes = Math.floor((safe % 3_600) / 60);
 
-  if (days > 0) return `${days}g ${hours}sa ${minutes}dk`;
-  if (hours > 0) return `${hours}sa ${minutes}dk`;
-  return `${minutes}dk`;
+  if (days > 0) return `${formatInt(days)}g ${hours}s`;
+  if (hours > 0) return `${hours}s ${minutes}dk`;
+  return `${minutes} dk`;
 }
 
 export function formatDateTr(isoDate: string): string {
   const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) return 'Bilinmiyor';
   return d.toLocaleDateString('tr-TR', {
-    day: '2-digit',
+    day: 'numeric',
     month: 'short',
     year: 'numeric',
   });
@@ -134,104 +186,34 @@ export function formatDateTr(isoDate: string): string {
 
 export function formatRelativeTr(input: string | number): string {
   const ms = typeof input === 'number' ? input : Date.parse(input);
-  if (Number.isNaN(ms)) return 'Bilinmiyor';
+  if (Number.isNaN(ms)) return 'bilinmiyor';
   const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (diffSec < 60) return 'Az önce';
+  if (diffSec < 60) return 'az önce';
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} dk önce`;
+  if (diffMin < 60) return `${diffMin} dakika önce`;
   const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour} sa önce`;
+  if (diffHour < 24) return `${diffHour} saat önce`;
   const diffDay = Math.floor(diffHour / 24);
   if (diffDay < 30) return `${diffDay} gün önce`;
-  return new Date(ms).toLocaleDateString('tr-TR', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  return formatDateTr(new Date(ms).toISOString());
 }
 
 export function formatMoney(moneyMinor: number): string {
-  return `${(moneyMinor / 100).toLocaleString('tr-TR', {
-    maximumFractionDigits: 2,
-  })}$`;
+  return `${formatDecimal(moneyMinor / 100, 2)}$`;
 }
 
 export function formatTry(amount: number): string {
   return `${amount.toLocaleString('tr-TR')} ₺`;
 }
 
-export function measureSpacedText(
+export function truncateText(
   ctx: SKRSContext2D,
   text: string,
-  letterSpacing: number
-): number {
-  if (!text) return 0;
-  if (letterSpacing === 0) return ctx.measureText(text).width;
-  let total = 0;
-  for (let i = 0; i < text.length; i++) {
-    total += ctx.measureText(text[i]).width;
-    if (i < text.length - 1) total += letterSpacing;
-  }
-  return total;
-}
-
-export function drawText(
-  ctx: SKRSContext2D,
-  text: string,
-  x: number,
-  y: number,
-  color: string,
-  options: {
-    shadow?: number;
-    letterSpacing?: number;
-    align?: 'left' | 'right' | 'center';
-  } = {}
-): void {
-  const { shadow = 1, letterSpacing = 0, align = 'left' } = options;
-
-  if (letterSpacing === 0) {
-    ctx.textAlign = align;
-    if (shadow > 0) {
-      ctx.fillStyle = ORE.textShadow;
-      ctx.fillText(text, Math.round(x) + shadow, Math.round(y) + shadow);
-    }
-    ctx.fillStyle = color;
-    ctx.fillText(text, Math.round(x), Math.round(y));
-    return;
-  }
-
-  const totalW = measureSpacedText(ctx, text, letterSpacing);
-  let startX = x;
-  if (align === 'right') startX = x - totalW;
-  else if (align === 'center') startX = x - totalW / 2;
-
-  ctx.textAlign = 'left';
-  let cx = Math.round(startX);
-  const ry = Math.round(y);
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (shadow > 0) {
-      ctx.fillStyle = ORE.textShadow;
-      ctx.fillText(ch, cx + shadow, ry + shadow);
-    }
-    ctx.fillStyle = color;
-    ctx.fillText(ch, cx, ry);
-    cx += Math.round(ctx.measureText(ch).width + letterSpacing);
-  }
-}
-
-export function truncateTextToWidth(
-  ctx: SKRSContext2D,
-  text: string,
-  maxWidth: number,
-  letterSpacing = 0
+  maxWidth: number
 ): string {
-  if (measureSpacedText(ctx, text, letterSpacing) <= maxWidth) return text;
+  if (ctx.measureText(text).width <= maxWidth) return text;
   let result = text;
-  while (
-    result.length > 1 &&
-    measureSpacedText(ctx, `${result}...`, letterSpacing) > maxWidth
-  ) {
+  while (result.length > 1 && ctx.measureText(`${result}...`).width > maxWidth) {
     result = result.slice(0, -1);
   }
   return `${result.trimEnd()}...`;
@@ -248,12 +230,7 @@ export function wrapText(
 
   for (const paragraph of paragraphs) {
     const trimmed = paragraph.trim();
-    if (!trimmed) {
-      if (lines.length > 0 && lines[lines.length - 1] !== '') {
-        lines.push('');
-      }
-      continue;
-    }
+    if (!trimmed) continue;
 
     const words = trimmed.split(/\s+/);
     let current = '';
@@ -266,20 +243,16 @@ export function wrapText(
         if (current) lines.push(current);
         current =
           ctx.measureText(word).width > maxWidth
-            ? truncateTextToWidth(ctx, word, maxWidth)
+            ? truncateText(ctx, word, maxWidth)
             : word;
       }
     }
     if (current) lines.push(current);
   }
 
-  while (lines.length > 0 && lines[lines.length - 1] === '') {
-    lines.pop();
-  }
-
   if (maxLines && lines.length > maxLines) {
     const sliced = lines.slice(0, maxLines);
-    sliced[maxLines - 1] = truncateTextToWidth(
+    sliced[maxLines - 1] = truncateText(
       ctx,
       sliced[maxLines - 1].replace(/\.*$/, ''),
       maxWidth
@@ -291,520 +264,136 @@ export function wrapText(
 }
 
 /**
- * 0px sharp-corner OreUI outer frame (deepslate obsidian base, subtle 2px pixel bevel).
- * Zero decorative corner dots, zero floating particles, zero brick spam.
+ * Uniform header directly on #1D1D21 canvas (no box, no divider line).
+ * Returns the y coordinate where the first panel should begin.
  */
-export function drawOreBase(
-  ctx: SKRSContext2D,
-  width: number,
-  height: number
-): void {
-  // 2px dark outer pixel border
-  ctx.fillStyle = ORE.borderDark;
-  ctx.fillRect(0, 0, width, height);
-
-  // Main obsidian canvas fill
-  ctx.fillStyle = ORE.bg;
-  ctx.fillRect(2, 2, width - 4, height - 4);
-
-  // Subtle 2px OreUI top/left highlight & bottom/right shadow
-  ctx.fillStyle = '#24242D';
-  ctx.fillRect(2, 2, width - 4, 2);
-  ctx.fillRect(2, 2, 2, height - 4);
-
-  ctx.fillStyle = '#0D0D11';
-  ctx.fillRect(2, height - 4, width - 4, 2);
-  ctx.fillRect(width - 4, 2, 2, height - 4);
-}
-
-/**
- * 0px sharp-corner OreUI panel with subtle 2px tactile Minecraft bevel.
- * Always uniform neutral deepslate/obsidian — NO rainbow side/top stripes.
- */
-export function drawOrePanel(
-  ctx: SKRSContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  options: {
-    fill?: string;
-    recessed?: boolean;
-  } = {}
-): void {
-  const { fill = ORE.surface, recessed = false } = options;
-
-  const rx = Math.round(x);
-  const ry = Math.round(y);
-  const rw = Math.round(w);
-  const rh = Math.round(h);
-
-  // 2px crisp dark pixel outline
-  ctx.fillStyle = ORE.borderDark;
-  ctx.fillRect(rx, ry, rw, rh);
-
-  // Panel fill
-  ctx.fillStyle = fill;
-  ctx.fillRect(rx + 2, ry + 2, rw - 4, rh - 4);
-
-  // 2px OreUI top/left & bottom/right pixel bevel
-  ctx.fillStyle = recessed ? ORE.bevelShadow : ORE.bevelLight;
-  ctx.fillRect(rx + 2, ry + 2, rw - 4, 2);
-  ctx.fillRect(rx + 2, ry + 2, 2, rh - 4);
-
-  ctx.fillStyle = recessed ? '#262630' : ORE.bevelShadow;
-  ctx.fillRect(rx + 2, ry + rh - 4, rw - 4, 2);
-  ctx.fillRect(rx + rw - 4, ry + 2, 2, rh - 4);
-}
-
-/**
- * 2px Minecraft etched groove divider (1px dark + 1px subtle highlight).
- */
-export function drawOreGrooveH(
-  ctx: SKRSContext2D,
-  x: number,
-  y: number,
-  w: number
-): void {
-  const rx = Math.round(x);
-  const ry = Math.round(y);
-  const rw = Math.round(w);
-  ctx.fillStyle = ORE.grooveDark;
-  ctx.fillRect(rx, ry, rw, 1);
-  ctx.fillStyle = ORE.grooveLight;
-  ctx.fillRect(rx, ry + 1, rw, 1);
-}
-
-export function drawOreGrooveV(
-  ctx: SKRSContext2D,
-  x: number,
-  y: number,
-  h: number
-): void {
-  const rx = Math.round(x);
-  const ry = Math.round(y);
-  const rh = Math.round(h);
-  ctx.fillStyle = ORE.grooveDark;
-  ctx.fillRect(rx, ry, 1, rh);
-  ctx.fillStyle = ORE.grooveLight;
-  ctx.fillRect(rx + 1, ry, 1, rh);
-}
-
-/**
- * 0px sharp-corner flat OreUI tag/badge (no glow, no heavy drop shadow).
- */
-export function drawOreBadge(
-  ctx: SKRSContext2D,
-  x: number,
-  y: number,
-  text: string,
-  options: {
-    fill?: string;
-    border?: string;
-    textColor?: string;
-    dotColor?: string;
-    height?: number;
-  } = {}
-): number {
-  const {
-    fill = ORE.surfaceRaised,
-    border = '#353542',
-    textColor = ORE.textSecondary,
-    dotColor,
-    height = 26,
-  } = options;
-
-  ctx.font = `600 12px "${FONTS.mono}", monospace`;
-  const letterSpacing = 0.8;
-  const textW = Math.ceil(measureSpacedText(ctx, text, letterSpacing));
-  const padX = 10;
-  const dotSpace = dotColor ? 14 : 0;
-  const totalW = padX * 2 + dotSpace + textW;
-
-  const rx = Math.round(x);
-  const ry = Math.round(y);
-
-  // 2px crisp sharp border + flat fill
-  ctx.fillStyle = border;
-  ctx.fillRect(rx, ry, totalW, height);
-  ctx.fillStyle = fill;
-  ctx.fillRect(rx + 2, ry + 2, totalW - 4, height - 4);
-
-  const midY = ry + Math.floor(height / 2);
-  if (dotColor) {
-    ctx.fillStyle = dotColor;
-    ctx.fillRect(rx + padX, midY - 3, 6, 6);
-  }
-
-  ctx.textBaseline = 'middle';
-  drawText(ctx, text, rx + padX + dotSpace, midY + 1, textColor, {
-    shadow: 1,
-    letterSpacing,
-    align: 'left',
-  });
-
-  return totalW;
-}
-
-/**
- * Clean, thin, sharp 0px Minecraft XP-inspired progress bar.
- * Classic dark pixel outline + flat fill + subtle 2px top pixel highlight + light ticks.
- */
-export function drawOreXpBar(
-  ctx: SKRSContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  ratio: number,
-  options: {
-    fillColor?: string;
-    shineColor?: string;
-    remainderColor?: string;
-    ticks?: number;
-  } = {}
-): void {
-  const {
-    fillColor = ORE.online,
-    shineColor = ORE.onlineShine,
-    remainderColor = ORE.xpTrack,
-    ticks = 5,
-  } = options;
-
-  const rx = Math.round(x);
-  const ry = Math.round(y);
-  const rw = Math.round(w);
-  const rh = Math.round(h);
-  const clamped = Math.max(0, Math.min(1, ratio));
-
-  // 2px dark outline
-  ctx.fillStyle = ORE.borderDark;
-  ctx.fillRect(rx, ry, rw, rh);
-
-  // Recessed track
-  ctx.fillStyle = remainderColor;
-  ctx.fillRect(rx + 2, ry + 2, rw - 4, rh - 4);
-
-  const innerW = rw - 4;
-  const innerH = rh - 4;
-  const fillW = Math.round(innerW * clamped);
-
-  if (fillW > 0) {
-    ctx.fillStyle = fillColor;
-    ctx.fillRect(rx + 2, ry + 2, fillW, innerH);
-    if (innerH >= 4) {
-      ctx.fillStyle = shineColor;
-      ctx.fillRect(rx + 2, ry + 2, fillW, 2);
-    }
-  }
-
-  // Subtle Minecraft XP tick marks
-  if (ticks > 1) {
-    ctx.fillStyle = 'rgba(10, 10, 13, 0.72)';
-    for (let i = 1; i < ticks; i++) {
-      const tx = rx + Math.round((rw * i) / ticks);
-      ctx.fillRect(tx, ry + 2, 2, innerH);
-    }
-  }
-}
-
-/**
- * Clean OreUI card header — NO eyebrow/kicker text above heading (respects craft floor).
- * Features authentic pixel-art icon directly on background + crisp Pixelify Sans title + TESMP.NET mark.
- */
-export function drawOreHeader(
+export function drawHeader(
   ctx: SKRSContext2D,
   width: number,
   options: {
     title: string;
     subtitle?: string;
-    icon?: PixelSprite;
-    badge?: {
-      text: string;
-      fill?: string;
-      border?: string;
-      textColor?: string;
-      dotColor?: string;
-    };
-    brandText?: string;
+    subtitleColor?: string;
+    brand?: string;
   }
 ): number {
-  const padX = 32;
-  const topY = 26;
-  const brandText = options.brandText ?? 'TESMP.NET';
+  const pad = px(10); // 30 px
+  const topY = px(10); // 30 px
+  const brand = options.brand ?? 'tesmp.net';
 
-  // Brand mark top-right (single server accent, crisp pixel font, NO box)
-  ctx.font = `700 18px "${FONTS.pixel}", sans-serif`;
+  setMcFont(ctx, FONT_SIZE.label, 400);
   ctx.textBaseline = 'top';
-  drawText(ctx, brandText, width - padX, topY + 8, ORE.accent, {
-    shadow: 2,
-    letterSpacing: 1.5,
-    align: 'right',
-  });
-  const brandW = Math.ceil(measureSpacedText(ctx, brandText, 1.5));
+  const brandW = Math.ceil(ctx.measureText(brand).width);
+  drawMcText(ctx, brand, width - pad, topY + px(4), MC.gold, 'right');
 
-  // Optional pixel icon directly on surface (NO box)
-  let titleX = padX;
-  if (options.icon) {
-    drawPixelSprite(
-      ctx,
-      options.icon.grid,
-      options.icon.palette,
-      padX,
-      topY + 4,
-      4
-    );
-    titleX += 44;
-  }
+  setMcFont(ctx, FONT_SIZE.title, 700);
+  const maxTitleW = width - pad * 2 - brandW - px(8);
+  drawMcText(
+    ctx,
+    truncateText(ctx, options.title, maxTitleW),
+    pad,
+    topY,
+    MC.text,
+    'left'
+  );
 
-  // Main title in Pixelify Sans with generous letter-spacing + 2px pixel shadow
-  ctx.font = `700 34px "${FONTS.pixel}", sans-serif`;
-  ctx.textBaseline = 'top';
-  const badgeReserve = options.badge ? 170 : 0;
-  const maxTitleW = width - titleX - padX - brandW - 24 - badgeReserve;
-  const renderedTitle = truncateTextToWidth(ctx, options.title, maxTitleW, 1.2);
-  drawText(ctx, renderedTitle, titleX, topY, ORE.textPrimary, {
-    shadow: 2,
-    letterSpacing: 1.2,
-    align: 'left',
-  });
-
-  // Inline semantic status badge right next to title if provided
-  if (options.badge) {
-    const titleW = Math.ceil(measureSpacedText(ctx, renderedTitle, 1.2));
-    drawOreBadge(ctx, titleX + titleW + 16, topY + 6, options.badge.text, {
-      fill: options.badge.fill,
-      border: options.badge.border,
-      textColor: options.badge.textColor,
-      dotColor: options.badge.dotColor,
-      height: 26,
-    });
-  }
-
-  let cursorY = topY + 42;
+  let nextY = topY + FONT_SIZE.title + px(6);
   if (options.subtitle) {
-    ctx.font = `400 14px "${FONTS.sans}", sans-serif`;
-    ctx.textBaseline = 'top';
-    drawText(
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    drawMcText(
       ctx,
-      truncateTextToWidth(ctx, options.subtitle, width - padX * 2),
-      padX,
-      cursorY,
-      ORE.textLabel,
-      { shadow: 1 }
+      truncateText(ctx, options.subtitle, width - pad * 2),
+      pad,
+      topY + FONT_SIZE.title + px(3),
+      options.subtitleColor ?? MC.textSecondary,
+      'left'
     );
-    cursorY += 24;
+    nextY = topY + FONT_SIZE.title + px(3) + FONT_SIZE.label + px(8);
   }
 
-  const grooveY = cursorY + 10;
-  drawOreGrooveH(ctx, padX, grooveY, width - padX * 2);
-
-  return grooveY + 20;
+  return nextY;
 }
 
-/**
- * Clean flat bottom metadata strip (NO heavy enclosing box, just a 2px groove divider).
- */
-export function drawOreFooter(
-  ctx: SKRSContext2D,
-  width: number,
-  height: number,
-  leftText: string,
-  rightText: string,
-  rightColor: string = ORE.textLabel
-): void {
-  const padX = 32;
-  const grooveY = height - 48;
-  drawOreGrooveH(ctx, padX, grooveY, width - padX * 2);
-
-  const midY = grooveY + 24;
-  ctx.textBaseline = 'middle';
-
-  ctx.font = `500 13px "${FONTS.mono}", monospace`;
-  drawText(ctx, leftText, padX, midY, ORE.textLabel, {
-    shadow: 1,
-    letterSpacing: 0.3,
-    align: 'left',
-  });
-
-  drawText(ctx, rightText, width - padX, midY, rightColor, {
-    shadow: 1,
-    letterSpacing: 0.4,
-    align: 'right',
-  });
-}
-
-export interface PixelSprite {
-  grid: string[];
+export interface Sprite16 {
+  grid: string[]; // Exactly 16 rows x 16 cols
   palette: Record<string, string>;
 }
 
-export function drawPixelSprite(
+/**
+ * Draws a 16x16 pixel-art sprite scaled by integer factor `scale` (default U = 3 -> 48x48 px).
+ */
+export function drawSprite16(
   ctx: SKRSContext2D,
-  grid: string[],
-  palette: Record<string, string>,
+  sprite: Sprite16,
   x: number,
   y: number,
-  pixelSize: number
+  scale: number = U
 ): void {
   const rx = Math.round(x);
   const ry = Math.round(y);
-  for (let row = 0; row < grid.length; row++) {
-    const line = grid[row];
-    for (let col = 0; col < line.length; col++) {
+  for (let row = 0; row < 16; row++) {
+    const line = sprite.grid[row];
+    if (!line) continue;
+    for (let col = 0; col < 16; col++) {
       const ch = line[col];
-      const color = palette[ch];
+      const color = sprite.palette[ch];
       if (!color) continue;
       ctx.fillStyle = color;
-      ctx.fillRect(
-        rx + col * pixelSize,
-        ry + row * pixelSize,
-        pixelSize,
-        pixelSize
-      );
+      ctx.fillRect(rx + col * scale, ry + row * scale, scale, scale);
     }
   }
 }
 
 /**
- * Authentic Minecraft stone-brick isometric 2:1 podium block.
- * Clean deepslate stone tones, subtle pixel tile seams, single restrained accent rim.
- * Zero radial glow halos, zero floating particles.
+ * Uniform stat component used across all cards:
+ * Left: 16x16 icon (48x48 px), Right: sentence-case label (24 px, #AAAAAA) + value underneath (36 px or 48 px).
  */
-export function drawOreIsometricBlock(
+export function drawStatItem(
   ctx: SKRSContext2D,
-  cx: number,
-  topCy: number,
-  halfW: number,
-  halfD: number,
-  height: number,
-  colors: {
-    top: string;
-    left: string;
-    right: string;
-    outline: string;
-    rimAccent?: string;
+  options: {
+    x: number;
+    y: number;
+    maxWidth: number;
+    icon: Sprite16;
+    label: string;
+    value: string;
+    valueColor?: string;
+    prominent?: boolean;
   }
 ): void {
-  const topN = { x: cx, y: topCy - halfD };
-  const topE = { x: cx + halfW, y: topCy };
-  const topS = { x: cx, y: topCy + halfD };
-  const topW = { x: cx - halfW, y: topCy };
+  const {
+    x,
+    y,
+    maxWidth,
+    icon,
+    label,
+    value,
+    valueColor = MC.text,
+    prominent = false,
+  } = options;
 
-  const botE = { x: topE.x, y: topE.y + height };
-  const botS = { x: topS.x, y: topS.y + height };
-  const botW = { x: topW.x, y: topW.y + height };
+  const iconSize = 16 * U; // 48 px
+  const iconOffsetY = prominent ? px(4) : px(3);
+  drawSprite16(ctx, icon, x, y + iconOffsetY, U);
 
-  // Top face
-  ctx.beginPath();
-  ctx.moveTo(topN.x, topN.y);
-  ctx.lineTo(topE.x, topE.y);
-  ctx.lineTo(topS.x, topS.y);
-  ctx.lineTo(topW.x, topW.y);
-  ctx.closePath();
-  ctx.fillStyle = colors.top;
-  ctx.fill();
+  const textX = x + iconSize + px(6); // 48 + 18 = 66 px
+  const textMaxW = Math.max(px(20), maxWidth - iconSize - px(6));
 
-  // Subtle carved stone tile lines on top face
-  ctx.save();
-  ctx.clip();
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.20)';
-  ctx.lineWidth = 1.5;
-  for (let i = 1; i < 4; i++) {
-    const t = i / 4;
-    ctx.beginPath();
-    ctx.moveTo(topN.x + (topE.x - topN.x) * t, topN.y + (topE.y - topN.y) * t);
-    ctx.lineTo(topW.x + (topS.x - topW.x) * t, topW.y + (topS.y - topW.y) * t);
-    ctx.stroke();
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  ctx.textBaseline = 'top';
+  drawMcText(ctx, truncateText(ctx, label, textMaxW), textX, y, MC.textSecondary);
 
-    ctx.beginPath();
-    ctx.moveTo(topN.x + (topW.x - topN.x) * t, topN.y + (topW.y - topN.y) * t);
-    ctx.lineTo(topE.x + (topS.x - topE.x) * t, topE.y + (topS.y - topE.y) * t);
-    ctx.stroke();
-  }
-  ctx.restore();
+  const valSize = prominent ? FONT_SIZE.title : FONT_SIZE.value;
+  setMcFont(ctx, valSize, 700);
+  const displayValue =
+    ctx.measureText(value).width > textMaxW && prominent
+      ? (() => {
+          setMcFont(ctx, FONT_SIZE.value, 700);
+          return truncateText(ctx, value, textMaxW);
+        })()
+      : truncateText(ctx, value, textMaxW);
 
-  // Left face
-  ctx.beginPath();
-  ctx.moveTo(topW.x, topW.y);
-  ctx.lineTo(topS.x, topS.y);
-  ctx.lineTo(botS.x, botS.y);
-  ctx.lineTo(botW.x, botW.y);
-  ctx.closePath();
-  ctx.fillStyle = colors.left;
-  ctx.fill();
-
-  // Right face (darker shaded side)
-  ctx.beginPath();
-  ctx.moveTo(topS.x, topS.y);
-  ctx.lineTo(topE.x, topE.y);
-  ctx.lineTo(botE.x, botE.y);
-  ctx.lineTo(botS.x, botS.y);
-  ctx.closePath();
-  ctx.fillStyle = colors.right;
-  ctx.fill();
-
-  // Stone-brick horizontal mortar seam
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
-  ctx.lineWidth = 1.5;
-  const midH = Math.floor(height * 0.52);
-  ctx.beginPath();
-  ctx.moveTo(topW.x, topW.y + midH);
-  ctx.lineTo(topS.x, topS.y + midH);
-  ctx.lineTo(topE.x, topE.y + midH);
-  ctx.stroke();
-
-  // Optional restrained 4px gold rim on upper tier
-  if (colors.rimAccent) {
-    const rimH = 4;
-    ctx.beginPath();
-    ctx.moveTo(topW.x, topW.y);
-    ctx.lineTo(topS.x, topS.y);
-    ctx.lineTo(topS.x, topS.y + rimH);
-    ctx.lineTo(topW.x, topW.y + rimH);
-    ctx.closePath();
-    ctx.fillStyle = colors.rimAccent;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(topS.x, topS.y);
-    ctx.lineTo(topE.x, topE.y);
-    ctx.lineTo(topE.x, topE.y + rimH);
-    ctx.lineTo(topS.x, topS.y + rimH);
-    ctx.closePath();
-    ctx.fillStyle = colors.rimAccent;
-    ctx.globalAlpha = 0.7;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-
-  // Crisp 2px pixel outline
-  ctx.strokeStyle = colors.outline;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(topN.x, topN.y);
-  ctx.lineTo(topE.x, topE.y);
-  ctx.lineTo(botE.x, botE.y);
-  ctx.lineTo(botS.x, botS.y);
-  ctx.lineTo(botW.x, botW.y);
-  ctx.lineTo(topW.x, topW.y);
-  ctx.closePath();
-  ctx.stroke();
-
-  // Subtle ridge highlights
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(topW.x, topW.y);
-  ctx.lineTo(topS.x, topS.y);
-  ctx.lineTo(topE.x, topE.y);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
-  ctx.beginPath();
-  ctx.moveTo(topS.x, topS.y);
-  ctx.lineTo(botS.x, botS.y);
-  ctx.stroke();
+  drawMcText(ctx, displayValue, textX, y + FONT_SIZE.label + px(2), valueColor);
 }
 
 export async function loadRemoteImage(
@@ -829,216 +418,425 @@ export async function loadRemoteImage(
   }
 }
 
-/**
- * Authentic Minecraft pixel-art game icons — drawn directly on surfaces (NO enclosing boxes).
- */
-export const ICONS: Record<string, PixelSprite> = {
+// ============================================================================
+// Genuine 16x16 Minecraft Pixel-Art Icons
+// ============================================================================
+
+export const ICONS_16: Record<string, Sprite16> = {
   sword: {
     grid: [
-      '......DD',
-      '.....DDD',
-      '....DDL.',
-      '...DDL..',
-      '.GGDL...',
-      '..GG....',
-      '.B.G....',
-      'B.......',
+      '.............DDD',
+      '............DDLD',
+      '...........DDLDD',
+      '..........DDLDD.',
+      '.........DDLDD..',
+      '........DDLDD...',
+      '.......DDLDD....',
+      '..OO..DDLDD.....',
+      '..OGODDLDD......',
+      '...OGGLDD.......',
+      '....OGGD........',
+      '...B.OGGO.......',
+      '..B...OGGO......',
+      '.B.....OO.......',
+      'BB..............',
+      'BB..............',
     ],
-    palette: { D: '#4DE5DC', L: '#A7F9F4', G: '#E2B446', B: '#8A5B30' },
+    palette: {
+      D: '#3CD0C9',
+      L: '#A4FAF5',
+      O: '#0E0E10',
+      G: '#FFAA00',
+      B: '#896727',
+    },
   },
   skull: {
     grid: [
-      '.WWWWWW.',
-      'WWWWWWWW',
-      'WDDWWDDW',
-      'WDDWWDDW',
-      'WWWGWWWW',
-      '.WWWWWW.',
-      '.W.WW.W.',
-      '........',
+      '....OOOOOOOO....',
+      '...OWWWWWWWWO...',
+      '..OWWWWWWWWWWO..',
+      '..OWWWWWWWWWWO..',
+      '..OWWWWWWWWWWO..',
+      '..OWWWWWWWWWWO..',
+      '..OWOOOWWOOOWO..',
+      '..OWOOOWWOOOWO..',
+      '..OWOOOWWOOOWO..',
+      '..OWWWWWWWWWWO..',
+      '..OWWWWOOWWWWO..',
+      '...OWWWWWWWWO...',
+      '...OWGWGWGWGO...',
+      '...OWWWWWWWWO...',
+      '....OOOOOOOO....',
+      '................',
     ],
-    palette: { W: '#E0E0E6', G: '#9B9BA6', D: '#1A1A20' },
+    palette: {
+      O: '#0E0E10',
+      W: '#E3E3E3',
+      G: '#9E9E9E',
+    },
   },
   star: {
     grid: [
-      '...YY...',
-      '...YY...',
-      'YYYYYYYY',
-      '.YYLLYY.',
-      '..YYYY..',
-      '.YY..YY.',
-      'YY....YY',
-      '........',
+      '.......OO.......',
+      '......OYYO......',
+      '......OYYO......',
+      '.....OYYYYO.....',
+      '.....OYLLYO.....',
+      '.OOOOOYLLYOoooo.',
+      'OYYYYYYLLYYYYYYO',
+      '.OYYYYLLLLYYYYO.',
+      '..OYYYLLLLYYYO..',
+      '...OYYLLLLYYO...',
+      '...OYYYYYYYYO...',
+      '..OYYYYOOYYYYO..',
+      '..OYYYO..OYYYO..',
+      '.OYYYO....OYYYO.',
+      '.OOOO......OOOO.',
+      '................',
     ],
-    palette: { Y: '#F0C14B', L: '#FFF0B8' },
+    palette: {
+      O: '#0E0E10',
+      o: '#0E0E10',
+      Y: '#FFAA00',
+      L: '#FFF0A0',
+    },
   },
   clock: {
     grid: [
-      '..GGGG..',
-      '.GDDDDG.',
-      'GDDBBDDG',
-      'GDDBYDDG',
-      'GDDDYYDG',
-      'GDDDDDDG',
-      '.GDDDDG.',
-      '..GGGG..',
+      '....OOOOOOOO....',
+      '..OOGGGGGGGGOO..',
+      '.OGGYYYYYYYYGGO.',
+      '.OGYDDDDDDDDYGO.',
+      'OGYDDDBBBBDDDYGO',
+      'OGYDDBBBBBBDDYGO',
+      'OGYDDDBBYBDDDYGO',
+      'OGYDDDDDYYDDDYGO',
+      'OGYDDDDDYYYDDYGO',
+      'OGYDDDDDDDDDDYGO',
+      'OGYDDDDDDDDDDYGO',
+      'OGYDDDDDDDDDDYGO',
+      '.OGYDDDDDDDDYGO.',
+      '.OGGYYYYYYYYGGO.',
+      '..OOGGGGGGGGOO..',
+      '....OOOOOOOO....',
     ],
-    palette: { G: '#E2B446', D: '#1D2230', B: '#5CA6E8', Y: '#F8DF95' },
+    palette: {
+      O: '#0E0E10',
+      G: '#B87A00',
+      Y: '#FFAA00',
+      D: '#1D1D21',
+      B: '#5599FF',
+    },
   },
   creeper: {
     grid: [
-      'GGGGGGGG',
-      'GLGGLGGG',
-      'GBBGGBBG',
-      'GBBGGBBG',
-      'GGGBBGGG',
-      'GGBBBBGG',
-      'GGBGGBGG',
-      'GGGGGGGG',
+      'OOOOOOOOOOOOOOOO',
+      'OGGGGGGGGGGGGGGO',
+      'OGLLGGLGGGGGLGGO',
+      'OGGGGGGGGGGGGGGO',
+      'OGGOOOOGGOOOOGGO',
+      'OGGOOOOGGOOOOGGO',
+      'OGGOOOOGGOOOOGGO',
+      'OGGGGGGOOGGGGGGO',
+      'OGGGGGOOOOGGGGGO',
+      'OGGGGGOOOOGGGGGO',
+      'OGGGGGOOOOGGGGGO',
+      'OGGGGGOOGOGGGGGO',
+      'OGGGGGOOGOGGGGGO',
+      'OGGLLGGGGGGLLGGO',
+      'OGGGGGGGGGGGGGGO',
+      'OOOOOOOOOOOOOOOO',
     ],
-    palette: { G: '#49B55B', L: '#75D985', B: '#111417' },
+    palette: {
+      O: '#0E0E10',
+      G: '#47A036',
+      L: '#74C960',
+    },
   },
   pickaxe: {
     grid: [
-      '..DDDD..',
-      '.DDLLDD.',
-      'DD..B.DD',
-      '....B...',
-      '...B....',
-      '..B.....',
-      '.B......',
-      'B.......',
+      '....OOOOOOOO....',
+      '..OODDDDDDDDOO..',
+      '.ODDLDLLLLDLDD0.',
+      '.ODDDDOOOODDDDO.',
+      'ODDDDO.OB.ODDDDO',
+      'ODDO...OBO..ODDO',
+      '.OO...OBO....OO.',
+      '.....OBO........',
+      '....OBO.........',
+      '...OBO..........',
+      '..OBO...........',
+      '.OBO............',
+      'OBO.............',
+      'OO..............',
+      '................',
+      '................',
     ],
-    palette: { D: '#4DE5DC', L: '#B4FAF5', B: '#8A5B30' },
+    palette: {
+      O: '#0E0E10',
+      '0': '#0E0E10',
+      D: '#3CD0C9',
+      L: '#A4FAF5',
+      B: '#896727',
+    },
   },
-  block: {
+  grass: {
     grid: [
-      'GGGGGGGG',
-      'GLGGLGGG',
-      'GGDGGDGG',
-      'DDDDDDDD',
-      'DDBDDDBB',
-      'DDDDDDDD',
-      'DBDDDDDD',
-      'DDDDDDDD',
+      'OOOOOOOOOOOOOOOO',
+      'OGGGGGGGGGGGGGGO',
+      'OGLLGGGLGGLGGGGO',
+      'OGGGGGGGGGGGGGGO',
+      'OGGDDGGGDDGDDGGO',
+      'OGDDDDGDDDDDDDGO',
+      'ODDDDDDDDDDDDDDO',
+      'ODDBDDDDDDBDDDDO',
+      'ODDDDDDDDDDDDDDO',
+      'ODDDDBDDDDDBDDDO',
+      'ODDDDDDDDDDDDDDO',
+      'ODDBDDDDDDDDDDDO',
+      'ODDDDDDDDBDDDDDO',
+      'ODDDDDDDDDDDDDDO',
+      'ODDBDDDDDDBDDDDO',
+      'OOOOOOOOOOOOOOOO',
     ],
-    palette: { G: '#52B85E', L: '#7AD985', D: '#8C5B39', B: '#694227' },
+    palette: {
+      O: '#0E0E10',
+      G: '#5AA843',
+      L: '#7CD15E',
+      D: '#866043',
+      B: '#5E412B',
+    },
   },
   nether: {
     grid: [
-      'RRRRRRRR',
-      'RDDRDRRR',
-      'RRRLRDRR',
-      'RDRRRROR',
-      'RRORDRRR',
-      'RDRRRLRR',
-      'RRDRRDRR',
-      'RRRRRRRR',
+      'OOOOOOOOOOOOOOOO',
+      'ORRRRRRRRRRRRRRO',
+      'ORRDDRRRRRRDRRRO',
+      'ORRRLRRRRRDRRRRO',
+      'ORRRRRRDRRRRRRRO',
+      'ORDRRRLRRRRDRRRO',
+      'ORRRRRRRRRRRRRRO',
+      'ORRRDRRRRRRLLRRO',
+      'ORRRRRRDDRRRRRRO',
+      'ORRLRRRRRRDRRRRO',
+      'ORRRRRRRRRRRRRRO',
+      'ORRDRRRRLRRRRRRO',
+      'ORRRRRRRRRDRRRRO',
+      'ORRDDRRRRRRRRRRO',
+      'ORRRRRRRRRRRRRRO',
+      'OOOOOOOOOOOOOOOO',
     ],
-    palette: { R: '#8E2929', D: '#5D1919', L: '#C84B4B', O: '#D97B3E' },
+    palette: {
+      O: '#0E0E10',
+      R: '#8A2B2B',
+      D: '#5B1A1A',
+      L: '#C24A4A',
+    },
   },
   beacon: {
     grid: [
-      'CCCCCCCC',
-      'CLLLLLLC',
-      'CLWWWWLC',
-      'CLWWWWLC',
-      'CLLLLLLC',
-      'CCCCCCCC',
-      'DDDDDDDD',
-      'BBBBBBBB',
+      'OOOOOOOOOOOOOOOO',
+      'OCCCCCCCCCCCCCCO',
+      'OCLLLLLLLLLLLLCO',
+      'OCLCCCCCCCCCCLCO',
+      'OCLCWWWWWWWWCLCO',
+      'OCLCWWWWWWWWCLCO',
+      'OCLCWWWWWWWWCLCO',
+      'OCLCWWWWWWWWCLCO',
+      'OCLCCCCCCCCCCLCO',
+      'OCLLLLLLLLLLLLCO',
+      'OCCCCCCCCCCCCCCO',
+      'ODDDDDDDDDDDDDDO',
+      'ODDBBBBBBBBBBDDO',
+      'ODBBBBBBBBBBBBDO',
+      'ODDDDDDDDDDDDDDO',
+      'OOOOOOOOOOOOOOOO',
     ],
-    palette: { C: '#4BBCE0', L: '#8EDDF5', W: '#E6F9FF', D: '#383A47', B: '#1E2028' },
-  },
-  crown: {
-    grid: [
-      '........',
-      'Y..YY..Y',
-      'YY.YY.YY',
-      'YYYYYYYY',
-      'YLYRRYLY',
-      'YYYYYYYY',
-      'GGGGGGGG',
-      '........',
-    ],
-    palette: { Y: '#F0C14B', L: '#FFF0B8', R: '#D64F58', G: '#AD8326' },
-  },
-  key: {
-    grid: [
-      '..GGGG..',
-      '.GYYYYG.',
-      '.GY..YG.',
-      '..GGGG..',
-      '...GG...',
-      '...GGY..',
-      '...GG...',
-      '...GGY..',
-    ],
-    palette: { G: '#C9962B', Y: '#F6D872' },
-  },
-  shard: {
-    grid: [
-      '...PP...',
-      '..PLLP..',
-      '.PLWWLP.',
-      '.PLWWLP.',
-      '..PLLP..',
-      '..PPPP..',
-      '...PP...',
-      '........',
-    ],
-    palette: { P: '#9E6CE0', L: '#CCA8F5', W: '#F4ECFF' },
+    palette: {
+      O: '#0E0E10',
+      C: '#49B8D4',
+      L: '#8CE2F5',
+      W: '#FFFFFF',
+      D: '#3B3B45',
+      B: '#1F1F26',
+    },
   },
   emerald: {
     grid: [
-      '..GGGG..',
-      '.GLLLLG.',
-      'GLWWWWLG',
-      'GLWWGGLG',
-      'GLGGGGLG',
-      '.GDDDDG.',
-      '..GGGG..',
-      '........',
+      '.....OOOOOO.....',
+      '....OGGGGGGO....',
+      '...OGLLLLLLGO...',
+      '..OGLLWWWWLLGO..',
+      '..OGLWGGGGWLGO..',
+      '..OGLWGGGGWLGO..',
+      '..OGLWGGGGGLGO..',
+      '..OGLGGGGGGLGO..',
+      '..OGGGGGGGGGGO..',
+      '..OGGDDDDDDGGO..',
+      '..OGGDDDDDDGGO..',
+      '...OGDDDDDDGO...',
+      '....OGGGGGGO....',
+      '.....OOOOOO.....',
+      '................',
+      '................',
     ],
-    palette: { G: '#3BA854', L: '#6CE085', W: '#DCFCE4', D: '#226632' },
+    palette: {
+      O: '#0E0E10',
+      G: '#28A845',
+      L: '#55FF55',
+      W: '#DCFFE4',
+      D: '#1A6E2D',
+    },
+  },
+  crown: {
+    grid: [
+      '................',
+      '................',
+      '.OO....OO....OO.',
+      'OYYO..OYYO..OYYO',
+      'OYYO..OYYO..OYYO',
+      'OYYYO.OYYO.OYYYO',
+      'OYYYYOOYYOOYYYYO',
+      'OYYYYYYYYYYYYYYO',
+      'OYLYYRYYYYRYYLYO',
+      'OYYYYYYYYYYYYYYO',
+      'OGGGGGGGGGGGGGGO',
+      'OGGGGGGGGGGGGGGO',
+      'OOOOOOOOOOOOOOOO',
+      '................',
+      '................',
+      '................',
+    ],
+    palette: {
+      O: '#0E0E10',
+      Y: '#FFAA00',
+      L: '#FFF0A0',
+      R: '#FF5555',
+      G: '#B87A00',
+    },
+  },
+  key: {
+    grid: [
+      '....OOOOOOOO....',
+      '...OGYYYYYYGO...',
+      '..OGYOOOOOOYGO..',
+      '..OGYO....OYGO..',
+      '..OGYO....OYGO..',
+      '..OGYOOOOOOYGO..',
+      '...OGYYYYYYGO...',
+      '....OOOGGOOO....',
+      '......OGGO......',
+      '......OGGYYO....',
+      '......OGGOOO....',
+      '......OGGO......',
+      '......OGGYYO....',
+      '......OGGOOO....',
+      '......OOOO......',
+      '................',
+    ],
+    palette: {
+      O: '#0E0E10',
+      G: '#B87A00',
+      Y: '#FFAA00',
+    },
+  },
+  shard: {
+    grid: [
+      '.......OO.......',
+      '......OPPO......',
+      '.....OPLPO......',
+      '....OPLLPO......',
+      '...OPLWWLPO.....',
+      '...OPLWWLPO.....',
+      '..OPLWWWWLPO....',
+      '..OPLWWLLLPO....',
+      '..OPLLLLLPPO....',
+      '...OPLLLPPO.....',
+      '...OPPPPPPO.....',
+      '....OPPPPO......',
+      '.....OPPO.......',
+      '......OO........',
+      '................',
+      '................',
+    ],
+    palette: {
+      O: '#0E0E10',
+      P: '#9E6CE0',
+      L: '#CCA8F5',
+      W: '#F4ECFF',
+    },
   },
   book: {
     grid: [
-      '.BBBBBB.',
-      'BWWWWWWB',
-      'BWBBBBWB',
-      'BWWWWWWB',
-      'BWBBBBWB',
-      'BWWWWWWB',
-      'BGGGGGG.',
-      '.BBBBBB.',
+      '..OOOOOOOOOOOO..',
+      '.OBBBBBBBBBBBBO.',
+      '.OBWWWWWWWWWWBO.',
+      '.OBWBBBBBBBBWBO.',
+      '.OBWWWWWWWWWWBO.',
+      '.OBWBBBBBBBBWBO.',
+      '.OBWWWWWWWWWWBO.',
+      '.OBWBBBBBBBBWBO.',
+      '.OBWWWWWWWWWWBO.',
+      '.OBWWWWWWWWWWBO.',
+      '.OBBBBBBBBBBBBO.',
+      '.OBGGGGGGGGGGGO.',
+      '.OBGGGGGGGGGGGO.',
+      '..OOOOOOOOOOOO..',
+      '................',
+      '................',
     ],
-    palette: { B: '#7A4326', W: '#EDE4CC', G: '#E2B446' },
+    palette: {
+      O: '#0E0E10',
+      B: '#7A4326',
+      W: '#EDE4CC',
+      G: '#FFAA00',
+    },
   },
-  shield: {
+  coin: {
     grid: [
-      '.BBBBBB.',
-      'BSSSSSSB',
-      'BSRRRRBS',
-      'BSRRRRBS',
-      'BSSSSSSB',
-      '.BSSSSB.',
-      '..BSSB..',
-      '...BB...',
+      '....OOOOOOOO....',
+      '..OOYYYYYYYYOO..',
+      '.OYYLLLLLLLLYYO.',
+      '.OYLGGGGGGGGYLO.',
+      'OYLGYYYYYYYYGLYO',
+      'OYLGYLLLLLLYGLYO',
+      'OYLGYLYYYLYYGLYO',
+      'OYLGYLYYYLYYGLYO',
+      'OYLGYLYYYLYYGLYO',
+      'OYLGYYYYYYYYGLYO',
+      'OYLGGGGGGGGGGYLO',
+      'OYLGGGGGGGGGGYLO',
+      '.OYLGGGGGGGGYLO.',
+      '.OYYYYYYYYYYYYO.',
+      '..OOGGGGGGGGOO..',
+      '....OOOOOOOO....',
     ],
-    palette: { B: '#9497A6', S: '#3A3D4A', R: '#C75058' },
+    palette: {
+      O: '#0E0E10',
+      Y: '#FFAA00',
+      L: '#FFF0A0',
+      G: '#B87A00',
+    },
   },
-  anvil: {
+  signal5: {
     grid: [
-      'LLLLLLLL',
-      'DDDDDDDD',
-      '.DDDDDD.',
-      '..DDDD..',
-      '..DDDD..',
-      '.DDDDDD.',
-      'DDDDDDDD',
-      'BBBBBBBB',
+      '.............GGG',
+      '.............GGG',
+      '.............GGG',
+      '..........GGGGGG',
+      '..........GG.GGG',
+      '..........GG.GGG',
+      '.......GG.GG.GGG',
+      '.......GG.GG.GGG',
+      '.......GG.GG.GGG',
+      '....GG.GG.GG.GGG',
+      '....GG.GG.GG.GGG',
+      '....GG.GG.GG.GGG',
+      '.GG.GG.GG.GG.GGG',
+      '.GG.GG.GG.GG.GGG',
+      '.GG.GG.GG.GG.GGG',
+      '................',
     ],
-    palette: { L: '#9194A3', D: '#515463', B: '#262833' },
+    palette: { G: '#55FF55' },
   },
 };
