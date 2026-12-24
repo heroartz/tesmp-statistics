@@ -3,14 +3,13 @@ import {
   FONT_SIZE,
   ICONS_16,
   MC,
-  U,
   createMcCanvas,
   drawBackground,
   drawBevelPanel,
   drawHeader,
+  drawInventorySlot,
   drawMcText,
-  drawSprite16,
-  drawStatItem,
+  drawSlotWithIcon,
   formatDateTr,
   formatInt,
   formatRelativeTr,
@@ -32,8 +31,68 @@ import {
   type TesmpServerStatus,
 } from './tesmp.js';
 
+function drawSlotStat(
+  ctx: ReturnType<typeof createMcCanvas>['ctx'],
+  options: {
+    x: number;
+    y: number;
+    maxWidth: number;
+    icon: Sprite16;
+    label: string;
+    value: string;
+    valueColor?: string;
+    hero?: boolean;
+  }
+): void {
+  const {
+    x,
+    y,
+    maxWidth,
+    icon,
+    label,
+    value,
+    valueColor = MC.text,
+    hero = false,
+  } = options;
+
+  const slotSize = px(16); // 64 px
+  drawSlotWithIcon(ctx, icon, x, y, slotSize, 3);
+
+  const textX = x + slotSize + 16;
+  const textMaxW = Math.max(80, maxWidth - slotSize - 16);
+
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  ctx.textBaseline = 'top';
+  drawMcText(
+    ctx,
+    truncateText(ctx, label, textMaxW),
+    textX,
+    y + 2,
+    MC.textSecondary,
+    'left',
+    2
+  );
+
+  const valFontSize = hero ? FONT_SIZE.hero : FONT_SIZE.value;
+  setMcFont(ctx, valFontSize, 700);
+  let valStr = value;
+  if (ctx.measureText(valStr).width > textMaxW && hero) {
+    setMcFont(ctx, FONT_SIZE.value, 700);
+  }
+  valStr = truncateText(ctx, valStr, textMaxW);
+  drawMcText(
+    ctx,
+    valStr,
+    textX,
+    y + (hero ? 24 : 30),
+    valueColor,
+    'left',
+    hero ? 4 : 3
+  );
+}
+
 // ============================================================================
-// 1. /ping — Minecraft Signal & Latency Card
+// 1. /ping — Latency Card
 // ============================================================================
 
 function buildSignalSprite(bars: number, activeColor: string): Sprite16 {
@@ -66,7 +125,7 @@ export function renderPingCard(
   apiLatencyMs: number
 ): Buffer {
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
+  const gap = px(6); // 24 px
 
   const effective = Math.max(botLatencyMs, apiLatencyMs >= 0 ? apiLatencyMs : 0);
   let bars = 5;
@@ -80,20 +139,21 @@ export function renderPingCard(
   } else if (effective > 150) {
     bars = 3;
     statusText = 'Bağlantı orta';
-    statusColor = MC.gold;
+    statusColor = MC.textSecondary;
   } else if (effective > 80) {
     bars = 4;
     statusText = 'Bağlantı iyi';
     statusColor = MC.green;
   }
 
-  const panelH = px(44); // 132 px
   const probe = createMcCanvas(WIDTH, 200).ctx;
   const startY = drawHeader(probe, WIDTH, {
     title: 'Bot gecikmesi',
     subtitle: statusText,
   });
-  const HEIGHT = startY + panelH + pad;
+
+  const panelH = px(30); // 120 px
+  const HEIGHT = startY + panelH + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawBackground(ctx, WIDTH, HEIGHT);
@@ -104,15 +164,15 @@ export function renderPingCard(
     subtitleColor: statusColor,
   });
 
-  const contentW = WIDTH - pad * 2;
-  drawBevelPanel(ctx, pad, startY, contentW, panelH);
+  const contentW = WIDTH - gap * 2;
+  drawBevelPanel(ctx, gap, startY, contentW, panelH);
 
-  const innerX = pad + px(10);
-  const innerY = startY + px(9);
-  const colGap = px(10);
-  const colW = Math.floor((contentW - px(20) - colGap) / 2);
+  const innerX = gap + px(7);
+  const innerY = startY + px(7);
+  const colGap = px(6);
+  const colW = Math.floor((contentW - px(14) - colGap) / 2);
 
-  drawStatItem(ctx, {
+  drawSlotStat(ctx, {
     x: innerX,
     y: innerY,
     maxWidth: colW,
@@ -120,10 +180,10 @@ export function renderPingCard(
     label: 'Bot gecikmesi',
     value: `${formatInt(botLatencyMs)} ms`,
     valueColor: statusColor,
-    prominent: true,
+    hero: true,
   });
 
-  drawStatItem(ctx, {
+  drawSlotStat(ctx, {
     x: innerX + colW + colGap,
     y: innerY,
     maxWidth: colW,
@@ -137,7 +197,7 @@ export function renderPingCard(
 }
 
 // ============================================================================
-// 2. /sunucu — Minecraft Server Status Card
+// 2. /sunucu — Server Status Card
 // ============================================================================
 
 function getRealmMeta(key: string): { label: string; icon: Sprite16 } {
@@ -166,9 +226,8 @@ export function renderServerStatusCard(
   );
 
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
-  const gap = px(8); // 24 px
-  const contentW = WIDTH - pad * 2;
+  const gap = px(6); // 24 px
+  const contentW = WIDTH - gap * 2;
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
   const startY = drawHeader(probe, WIDTH, {
@@ -176,22 +235,19 @@ export function renderServerStatusCard(
     subtitle: status.live ? 'Çevrimiçi' : 'Çevrimdışı',
   });
 
-  const heroPanelH = px(44); // 132 px
+  const heroPanelH = px(30); // 120 px
   const cols = 3;
   const rows = Math.max(1, Math.ceil(entries.length / cols));
-  const rowStep = px(32); // 96 px
-  const panelPadY = px(8); // 24 px
+  const rowH = px(16); // 64 px
+  const rowGap = px(6); // 24 px
+  const panelPadY = px(7); // 28 px
   const realmPanelH =
     entries.length > 0
-      ? panelPadY * 2 +
-        (rows - 1) * rowStep +
-        FONT_SIZE.label +
-        FONT_SIZE.value +
-        px(4)
-      : px(32);
+      ? panelPadY * 2 + rows * rowH + (rows - 1) * rowGap
+      : px(24);
 
-  const footerSpace = discordStats ? FONT_SIZE.label + px(8) : 0;
-  const HEIGHT = startY + heroPanelH + gap + realmPanelH + footerSpace + pad;
+  const footerSpace = discordStats ? gap + FONT_SIZE.label : 0;
+  const HEIGHT = startY + heroPanelH + gap + realmPanelH + footerSpace + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawBackground(ctx, WIDTH, HEIGHT);
@@ -202,29 +258,30 @@ export function renderServerStatusCard(
     subtitleColor: status.live ? MC.green : MC.red,
   });
 
-  // Panel 1: Hero summary (Aktif oyuncu prominent + Sunucu adresi + Java sürümü)
-  drawBevelPanel(ctx, pad, startY, contentW, heroPanelH);
+  // Panel 1: Summary
+  drawBevelPanel(ctx, gap, startY, contentW, heroPanelH);
 
-  const innerX = pad + px(8);
-  const heroGap = px(6);
-  const col1W = px(96); // 288 px
-  const col2W = px(134); // 402 px
-  const col3W = contentW - px(16) - col1W - col2W - heroGap * 2; // 276 px
+  const innerX = gap + px(6);
+  const innerY = startY + px(7);
+  const hGap = px(5);
+  const col1W = px(74); // 296 px
+  const col2W = px(102); // 408 px
+  const col3W = contentW - px(12) - col1W - col2W - hGap * 2;
 
-  drawStatItem(ctx, {
+  drawSlotStat(ctx, {
     x: innerX,
-    y: startY + px(9),
+    y: innerY,
     maxWidth: col1W,
     icon: ICONS_16.creeper,
     label: 'Aktif oyuncu',
     value: formatInt(status.online),
-    valueColor: MC.gold,
-    prominent: true,
+    valueColor: MC.text,
+    hero: true,
   });
 
-  drawStatItem(ctx, {
-    x: innerX + col1W + heroGap,
-    y: startY + px(9),
+  drawSlotStat(ctx, {
+    x: innerX + col1W + hGap,
+    y: innerY,
     maxWidth: col2W,
     icon: ICONS_16.emerald,
     label: 'Sunucu adresi',
@@ -232,9 +289,9 @@ export function renderServerStatusCard(
     valueColor: MC.text,
   });
 
-  drawStatItem(ctx, {
-    x: innerX + col1W + col2W + heroGap * 2,
-    y: startY + px(9),
+  drawSlotStat(ctx, {
+    x: innerX + col1W + col2W + hGap * 2,
+    y: innerY,
     maxWidth: col3W,
     icon: ICONS_16.pickaxe,
     label: 'Java sürümü',
@@ -242,9 +299,9 @@ export function renderServerStatusCard(
     valueColor: MC.text,
   });
 
-  // Panel 2: Sub-servers using the EXACT same drawStatItem component (no redundant % or fake bars)
+  // Panel 2: Realms
   const realmY = startY + heroPanelH + gap;
-  drawBevelPanel(ctx, pad, realmY, contentW, realmPanelH);
+  drawBevelPanel(ctx, gap, realmY, contentW, realmPanelH);
 
   if (entries.length === 0) {
     setMcFont(ctx, FONT_SIZE.label, 400);
@@ -257,18 +314,18 @@ export function renderServerStatusCard(
       MC.textSecondary
     );
   } else {
-    const realmColGap = px(8);
-    const realmColW = Math.floor((contentW - px(18) - realmColGap * (cols - 1)) / cols);
+    const rGap = px(5);
+    const rColW = Math.floor((contentW - px(12) - rGap * (cols - 1)) / cols);
 
     entries.forEach(([key, count], idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
       const meta = getRealmMeta(key);
 
-      drawStatItem(ctx, {
-        x: innerX + col * (realmColW + realmColGap),
-        y: realmY + panelPadY + row * rowStep,
-        maxWidth: realmColW,
+      drawSlotStat(ctx, {
+        x: innerX + col * (rColW + rGap),
+        y: realmY + panelPadY + row * (rowH + rowGap),
+        maxWidth: rColW,
         icon: meta.icon,
         label: meta.label,
         value: formatInt(count),
@@ -277,15 +334,14 @@ export function renderServerStatusCard(
     });
   }
 
-  // Optional clean Discord count line directly on #1D1D21 (NO box)
   if (discordStats) {
     setMcFont(ctx, FONT_SIZE.label, 400);
     ctx.textBaseline = 'top';
     drawMcText(
       ctx,
       `Discord: ${formatInt(discordStats.members)} üye · ${formatInt(discordStats.online)} çevrimiçi`,
-      pad,
-      realmY + realmPanelH + px(6),
+      gap,
+      realmY + realmPanelH + gap,
       MC.textSecondary
     );
   }
@@ -297,16 +353,16 @@ export function renderServerStatusCard(
 // 3. /satinalimlar — Recent Store Purchases Card
 // ============================================================================
 
-function getPurchaseMeta(kind: string): { icon: Sprite16; color: string } {
+function getPurchaseMeta(kind: string): { icon: Sprite16; isRank: boolean } {
   switch (kind) {
     case 'rank':
-      return { icon: ICONS_16.crown, color: MC.gold };
+      return { icon: ICONS_16.crown, isRank: true };
     case 'key':
-      return { icon: ICONS_16.key, color: MC.text };
+      return { icon: ICONS_16.key, isRank: false };
     case 'shard':
-      return { icon: ICONS_16.shard, color: MC.text };
+      return { icon: ICONS_16.shard, isRank: false };
     default:
-      return { icon: ICONS_16.emerald, color: MC.text };
+      return { icon: ICONS_16.emerald, isRank: false };
   }
 }
 
@@ -316,8 +372,8 @@ export async function renderPurchasesCard(
 ): Promise<Buffer> {
   const items = purchases.slice(0, 10);
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
-  const contentW = WIDTH - pad * 2;
+  const gap = px(6); // 24 px
+  const contentW = WIDTH - gap * 2;
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
   const startY = drawHeader(probe, WIDTH, {
@@ -326,14 +382,14 @@ export async function renderPurchasesCard(
     brand: 'market.trduels.com',
   });
 
-  const panelPadY = px(8); // 24 px
-  const rowH = px(20); // 60 px (fits 48px icon & 24px text comfortably)
-  const rowGap = px(4); // 12 px
+  const panelPadY = px(6); // 24 px
+  const slotSize = px(12); // 48 px
+  const rowGap = px(3); // 12 px
   const panelH =
     items.length > 0
-      ? panelPadY * 2 + items.length * rowH + (items.length - 1) * rowGap
-      : px(36);
-  const HEIGHT = startY + panelH + pad;
+      ? panelPadY * 2 + items.length * slotSize + (items.length - 1) * rowGap
+      : px(24);
+  const HEIGHT = startY + panelH + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawBackground(ctx, WIDTH, HEIGHT);
@@ -348,7 +404,7 @@ export async function renderPurchasesCard(
     brand: 'market.trduels.com',
   });
 
-  drawBevelPanel(ctx, pad, startY, contentW, panelH);
+  drawBevelPanel(ctx, gap, startY, contentW, panelH);
 
   if (items.length === 0) {
     setMcFont(ctx, FONT_SIZE.label, 400);
@@ -356,57 +412,57 @@ export async function renderPurchasesCard(
     drawMcText(
       ctx,
       'Henüz satın alım kaydı bulunamadı.',
-      pad + px(9),
+      gap + px(6),
       startY + Math.floor(panelH / 2),
       MC.textSecondary
     );
     return canvas.toBuffer('image/png');
   }
 
-  const headX = pad + px(9);
-  const playerX = headX + px(16) + px(6); // 48 + 18
-  const productIconX = pad + px(134);
-  const productTextX = productIconX + px(16) + px(5);
-  const timeX = pad + contentW - px(9);
+  const headSlotX = gap + px(6);
+  const playerX = headSlotX + slotSize + 16;
+  const prodSlotX = gap + px(98);
+  const prodTextX = prodSlotX + slotSize + 14;
+  const timeX = gap + contentW - px(6);
 
   items.forEach((purchase, idx) => {
-    const ry = startY + panelPadY + idx * (rowH + rowGap);
-    const midY = ry + Math.floor(rowH / 2);
+    const ry = startY + panelPadY + idx * (slotSize + rowGap);
+    const midY = ry + Math.floor(slotSize / 2);
     const meta = getPurchaseMeta(purchase.kind);
 
-    // 48x48 crisp pixelated player head directly on panel
+    // Player head inside recessed inventory slot
+    drawInventorySlot(ctx, headSlotX, ry, slotSize);
     const head = heads[idx];
-    const headSize = px(14); // 42 px (exact integer multiple of U)
     if (head) {
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(head, headX, Math.round(midY - headSize / 2), headSize, headSize);
+      ctx.drawImage(head, headSlotX + 8, ry + 8, 32, 32);
     }
 
     setMcFont(ctx, FONT_SIZE.label, 700);
     ctx.textBaseline = 'middle';
     drawMcText(
       ctx,
-      truncateText(ctx, purchase.player, productIconX - playerX - px(6)),
+      truncateText(ctx, purchase.player, prodSlotX - playerX - 16),
       playerX,
-      midY,
+      midY + 1,
       MC.text
     );
 
-    // 16x16 product icon scaled to 48x48 (3x)
-    drawSprite16(ctx, meta.icon, productIconX, Math.round(midY - px(8)), U);
+    // Product icon inside recessed inventory slot
+    drawSlotWithIcon(ctx, meta.icon, prodSlotX, ry, slotSize, 2);
 
-    const timeText = formatRelativeTr(purchase.at);
+    const timeStr = formatRelativeTr(purchase.at);
     setMcFont(ctx, FONT_SIZE.label, 400);
-    const timeW = Math.ceil(ctx.measureText(timeText).width);
-    drawMcText(ctx, timeText, timeX, midY, MC.textSecondary, 'right');
+    const timeW = Math.ceil(ctx.measureText(timeStr).width);
+    drawMcText(ctx, timeStr, timeX, midY + 1, MC.textSecondary, 'right');
 
-    const maxProdW = timeX - timeW - px(6) - productTextX;
+    const maxProdW = timeX - timeW - 16 - prodTextX;
     drawMcText(
       ctx,
-      truncateText(ctx, purchase.product, Math.max(px(30), maxProdW)),
-      productTextX,
-      midY,
-      meta.color
+      truncateText(ctx, purchase.product, Math.max(100, maxProdW)),
+      prodTextX,
+      midY + 1,
+      meta.isRank ? MC.gold : MC.text
     );
   });
 
@@ -419,8 +475,8 @@ export async function renderPurchasesCard(
 
 export async function renderMarketCard(items: TesmpMarketItem[]): Promise<Buffer> {
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
-  const contentW = WIDTH - pad * 2;
+  const gap = px(6); // 24 px
+  const contentW = WIDTH - gap * 2;
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
   const startY = drawHeader(probe, WIDTH, {
@@ -430,14 +486,14 @@ export async function renderMarketCard(items: TesmpMarketItem[]): Promise<Buffer
 
   const cols = 2;
   const rows = Math.max(1, Math.ceil(items.length / cols));
-  const panelPadY = px(10); // 30 px
-  const cellH = px(44); // 132 px
-  const rowGap = px(10); // 30 px
+  const panelPadY = px(7);
+  const cellH = px(26); // 104 px
+  const rowGap = px(7); // 28 px
   const panelH =
     items.length > 0
       ? panelPadY * 2 + rows * cellH + (rows - 1) * rowGap
-      : px(36);
-  const HEIGHT = startY + panelH + pad;
+      : px(24);
+  const HEIGHT = startY + panelH + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawBackground(ctx, WIDTH, HEIGHT);
@@ -451,7 +507,7 @@ export async function renderMarketCard(items: TesmpMarketItem[]): Promise<Buffer
     brand: 'market.trduels.com',
   });
 
-  drawBevelPanel(ctx, pad, startY, contentW, panelH);
+  drawBevelPanel(ctx, gap, startY, contentW, panelH);
 
   if (items.length === 0) {
     setMcFont(ctx, FONT_SIZE.label, 400);
@@ -459,34 +515,33 @@ export async function renderMarketCard(items: TesmpMarketItem[]): Promise<Buffer
     drawMcText(
       ctx,
       'Mağaza ürünleri şu anda alınamadı.',
-      pad + px(9),
+      gap + px(6),
       startY + Math.floor(panelH / 2),
       MC.textSecondary
     );
     return canvas.toBuffer('image/png');
   }
 
-  const innerPadX = px(10);
-  const colGap = px(10);
+  const innerPadX = px(7);
+  const colGap = px(7);
   const colW = Math.floor((contentW - innerPadX * 2 - colGap) / cols);
-  const imgSize = px(32); // 96 px
+  const slotSize = px(24); // 96 px
 
   items.forEach((item, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const cx = pad + innerPadX + col * (colW + colGap);
+    const cx = gap + innerPadX + col * (colW + colGap);
     const cy = startY + panelPadY + row * (cellH + rowGap);
 
+    drawInventorySlot(ctx, cx, cy + 4, slotSize);
     const img = images[idx];
     if (img) {
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, cx, cy + px(6), imgSize, imgSize);
-    } else {
-      drawSprite16(ctx, ICONS_16.crown, cx + px(8), cy + px(14), U);
+      ctx.drawImage(img, cx + 8, cy + 12, slotSize - 16, slotSize - 16);
     }
 
-    const textX = cx + imgSize + px(8);
-    const textMaxW = colW - imgSize - px(8);
+    const textX = cx + slotSize + 18;
+    const textMaxW = colW - slotSize - 18;
 
     setMcFont(ctx, FONT_SIZE.label, 400);
     ctx.textBaseline = 'top';
@@ -494,7 +549,7 @@ export async function renderMarketCard(items: TesmpMarketItem[]): Promise<Buffer
       ctx,
       truncateText(ctx, item.section, textMaxW),
       textX,
-      cy,
+      cy + 4,
       MC.textSecondary
     );
 
@@ -503,19 +558,13 @@ export async function renderMarketCard(items: TesmpMarketItem[]): Promise<Buffer
       ctx,
       truncateText(ctx, item.name, textMaxW),
       textX,
-      cy + FONT_SIZE.label + px(2),
+      cy + 30,
       MC.text
     );
 
     setMcFont(ctx, FONT_SIZE.value, 700);
     const priceStr = `${formatTry(item.price)}${item.from ? '+' : ''}`;
-    drawMcText(
-      ctx,
-      priceStr,
-      textX,
-      cy + FONT_SIZE.label * 2 + px(6),
-      MC.gold
-    );
+    drawMcText(ctx, priceStr, textX, cy + 62, MC.text, 'left', 3);
   });
 
   return canvas.toBuffer('image/png');
@@ -531,9 +580,9 @@ export function renderPostsCard(
 ): Buffer {
   const isUpdates = category === 'guncelleme';
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
-  const contentW = WIDTH - pad * 2;
-  const innerPadX = px(10); // 30 px
+  const gap = px(6); // 24 px
+  const contentW = WIDTH - gap * 2;
+  const innerPadX = px(7);
   const innerW = contentW - innerPadX * 2;
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
@@ -541,28 +590,24 @@ export function renderPostsCard(
     title: isUpdates ? 'Son güncellemeler' : 'Blog ve rehberler',
   });
 
-  const lineH = FONT_SIZE.label + px(3); // 33 px
-  const postGap = px(12); // 36 px
+  const lineH = FONT_SIZE.label + 8; // 28 px
+  const postGap = px(7); // 28 px
   const prepared = posts.map((post) => {
     setMcFont(probe, FONT_SIZE.label, 400);
     const summaryLines = wrapText(probe, post.summary, innerW, 3);
     const height =
-      FONT_SIZE.value +
-      px(3) +
-      FONT_SIZE.label +
-      px(4) +
-      summaryLines.length * lineH;
+      FONT_SIZE.value + 8 + FONT_SIZE.label + 10 + summaryLines.length * lineH;
     return { post, summaryLines, height };
   });
 
-  const panelPadY = px(10);
+  const panelPadY = px(7);
   const panelH =
     prepared.length > 0
       ? panelPadY * 2 +
         prepared.reduce((sum, item) => sum + item.height, 0) +
         (prepared.length - 1) * postGap
-      : px(36);
-  const HEIGHT = startY + panelH + pad;
+      : px(24);
+  const HEIGHT = startY + panelH + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawBackground(ctx, WIDTH, HEIGHT);
@@ -571,7 +616,7 @@ export function renderPostsCard(
     title: isUpdates ? 'Son güncellemeler' : 'Blog ve rehberler',
   });
 
-  drawBevelPanel(ctx, pad, startY, contentW, panelH);
+  drawBevelPanel(ctx, gap, startY, contentW, panelH);
 
   let cursorY = startY + panelPadY;
   prepared.forEach(({ post, summaryLines, height }) => {
@@ -580,32 +625,24 @@ export function renderPostsCard(
     drawMcText(
       ctx,
       truncateText(ctx, post.title, innerW),
-      pad + innerPadX,
+      gap + innerPadX,
       cursorY,
-      MC.text
+      MC.text,
+      'left',
+      3
     );
 
-    const metaY = cursorY + FONT_SIZE.value + px(3);
+    const metaY = cursorY + FONT_SIZE.value + 8;
     setMcFont(ctx, FONT_SIZE.label, 400);
     const dateStr = formatDateTr(post.published_at);
-    if (post.version_label) {
-      const ver = `v${post.version_label}`;
-      drawMcText(ctx, ver, pad + innerPadX, metaY, MC.gold);
-      const verW = Math.ceil(ctx.measureText(ver).width);
-      drawMcText(
-        ctx,
-        `  ·  ${dateStr}`,
-        pad + innerPadX + verW,
-        metaY,
-        MC.textSecondary
-      );
-    } else {
-      drawMcText(ctx, dateStr, pad + innerPadX, metaY, MC.textSecondary);
-    }
+    const metaStr = post.version_label
+      ? `v${post.version_label}  ·  ${dateStr}`
+      : dateStr;
+    drawMcText(ctx, metaStr, gap + innerPadX, metaY, MC.textSecondary);
 
-    const bodyStartY = metaY + FONT_SIZE.label + px(4);
+    const bodyY = metaY + FONT_SIZE.label + 10;
     summaryLines.forEach((line, li) => {
-      drawMcText(ctx, line, pad + innerPadX, bodyStartY + li * lineH, MC.textSecondary);
+      drawMcText(ctx, line, gap + innerPadX, bodyY + li * lineH, MC.textSecondary);
     });
 
     cursorY += height + postGap;
@@ -615,7 +652,7 @@ export function renderPostsCard(
 }
 
 // ============================================================================
-// 6. /kurallar — Rules Card (1-col clean list at 24px+ min font)
+// 6. /kurallar — Rules Card
 // ============================================================================
 
 interface ParsedRule {
@@ -657,9 +694,9 @@ function toSentenceTitle(raw: string): string {
 export function renderRulesCard(page: TesmpPage): Buffer {
   const { intro, rules } = parseRules(page.content);
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
-  const contentW = WIDTH - pad * 2;
-  const innerPadX = px(10);
+  const gap = px(6); // 24 px
+  const contentW = WIDTH - gap * 2;
+  const innerPadX = px(7);
   const innerW = contentW - innerPadX * 2;
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
@@ -668,21 +705,21 @@ export function renderRulesCard(page: TesmpPage): Buffer {
     subtitle: intro || 'Oyuna girerek bu kuralları kabul etmiş sayılırsın.',
   });
 
-  const lineH = FONT_SIZE.label + px(3); // 33 px
-  const ruleGap = px(8); // 24 px
+  const lineH = FONT_SIZE.label + 8; // 28 px
+  const ruleGap = px(5); // 20 px
   const prepared = rules.map((rule) => {
     setMcFont(probe, FONT_SIZE.label, 400);
     const bodyLines = wrapText(probe, rule.body, innerW, 3);
-    const height = FONT_SIZE.label + px(2) + bodyLines.length * lineH;
+    const height = FONT_SIZE.label + 6 + bodyLines.length * lineH;
     return { rule, bodyLines, height };
   });
 
-  const panelPadY = px(10);
+  const panelPadY = px(7);
   const panelH =
     panelPadY * 2 +
     prepared.reduce((sum, item) => sum + item.height, 0) +
     Math.max(0, prepared.length - 1) * ruleGap;
-  const HEIGHT = startY + panelH + pad;
+  const HEIGHT = startY + panelH + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawBackground(ctx, WIDTH, HEIGHT);
@@ -692,19 +729,16 @@ export function renderRulesCard(page: TesmpPage): Buffer {
     subtitle: intro || 'Oyuna girerek bu kuralları kabul etmiş sayılırsın.',
   });
 
-  drawBevelPanel(ctx, pad, startY, contentW, panelH);
+  drawBevelPanel(ctx, gap, startY, contentW, panelH);
 
   let cursorY = startY + panelPadY;
   ctx.textBaseline = 'top';
   prepared.forEach(({ rule, bodyLines, height }) => {
     setMcFont(ctx, FONT_SIZE.label, 700);
-    const numStr = `${rule.number}. `;
-    drawMcText(ctx, numStr, pad + innerPadX, cursorY, MC.gold);
-    const numW = Math.ceil(ctx.measureText(numStr).width);
     drawMcText(
       ctx,
-      toSentenceTitle(rule.title),
-      pad + innerPadX + numW,
+      `${rule.number}. ${toSentenceTitle(rule.title)}`,
+      gap + innerPadX,
       cursorY,
       MC.text
     );
@@ -714,8 +748,8 @@ export function renderRulesCard(page: TesmpPage): Buffer {
       drawMcText(
         ctx,
         line,
-        pad + innerPadX,
-        cursorY + FONT_SIZE.label + px(2) + li * lineH,
+        gap + innerPadX,
+        cursorY + FONT_SIZE.label + 6 + li * lineH,
         MC.textSecondary
       );
     });
@@ -727,7 +761,7 @@ export function renderRulesCard(page: TesmpPage): Buffer {
 }
 
 // ============================================================================
-// 7. /modlar — Banned & Allowed Mods Card (Two top-level beveled panels)
+// 7. /modlar — Banned & Allowed Mods Card
 // ============================================================================
 
 interface ModSectionBlock {
@@ -790,44 +824,38 @@ function parseModsMarkdown(body: string): {
 export function renderModsCard(post: TesmpPostDetail): Buffer {
   const { banned, allowed } = parseModsMarkdown(post.body);
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
-  const gap = px(8); // 24 px
-  const contentW = WIDTH - pad * 2;
-  const innerPadX = px(10);
+  const gap = px(6); // 24 px
+  const contentW = WIDTH - gap * 2;
+  const innerPadX = px(7);
   const innerW = contentW - innerPadX * 2;
-  const lineH = FONT_SIZE.label + px(3); // 33 px
+  const lineH = FONT_SIZE.label + 8; // 28 px
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
-  const startY = drawHeader(probe, WIDTH, {
-    title: 'Mod kuralları',
-  });
+  const startY = drawHeader(probe, WIDTH, { title: 'Mod kuralları' });
 
   const measurePanel = (blocks: ModSectionBlock[]) => {
-    let h = px(10) + FONT_SIZE.value + px(8); // top pad + panel heading + gap
+    let h = px(7) + FONT_SIZE.value + 16;
     setMcFont(probe, FONT_SIZE.label, 400);
     const measured = blocks.map((block) => {
-      h += FONT_SIZE.label + px(3); // subheading
+      h += FONT_SIZE.label + 8;
       const wrappedBullets = block.bullets.map((b) => {
         const lines = wrapText(probe, `- ${b}`, innerW, 3);
-        h += lines.length * lineH + px(2);
+        h += lines.length * lineH + 4;
         return lines;
       });
-      h += px(6);
+      h += 14;
       return { heading: block.heading, wrappedBullets };
     });
-    return { height: h + px(6), measured };
+    return { height: h + px(4), measured };
   };
 
   const bannedPanel = measurePanel(banned);
   const allowedPanel = measurePanel(allowed);
-  const HEIGHT = startY + bannedPanel.height + gap + allowedPanel.height + pad;
+  const HEIGHT = startY + bannedPanel.height + gap + allowedPanel.height + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawBackground(ctx, WIDTH, HEIGHT);
-
-  drawHeader(ctx, WIDTH, {
-    title: 'Mod kuralları',
-  });
+  drawHeader(ctx, WIDTH, { title: 'Mod kuralları' });
 
   const drawModsPanel = (
     y: number,
@@ -836,18 +864,18 @@ export function renderModsCard(post: TesmpPostDetail): Buffer {
     headingColor: string,
     blocks: Array<{ heading: string; wrappedBullets: string[][] }>
   ): void => {
-    drawBevelPanel(ctx, pad, y, contentW, height);
+    drawBevelPanel(ctx, gap, y, contentW, height);
     ctx.textBaseline = 'top';
 
-    let cy = y + px(10);
+    let cy = y + px(7);
     setMcFont(ctx, FONT_SIZE.value, 700);
-    drawMcText(ctx, heading, pad + innerPadX, cy, headingColor);
-    cy += FONT_SIZE.value + px(8);
+    drawMcText(ctx, heading, gap + innerPadX, cy, headingColor, 'left', 3);
+    cy += FONT_SIZE.value + 16;
 
     for (const block of blocks) {
       setMcFont(ctx, FONT_SIZE.label, 700);
-      drawMcText(ctx, block.heading, pad + innerPadX, cy, MC.text);
-      cy += FONT_SIZE.label + px(3);
+      drawMcText(ctx, block.heading, gap + innerPadX, cy, MC.text);
+      cy += FONT_SIZE.label + 8;
 
       setMcFont(ctx, FONT_SIZE.label, 400);
       for (const bulletLines of block.wrappedBullets) {
@@ -855,14 +883,14 @@ export function renderModsCard(post: TesmpPostDetail): Buffer {
           drawMcText(
             ctx,
             line,
-            pad + innerPadX,
+            gap + innerPadX,
             cy + li * lineH,
             MC.textSecondary
           );
         });
-        cy += bulletLines.length * lineH + px(2);
+        cy += bulletLines.length * lineH + 4;
       }
-      cy += px(6);
+      cy += 14;
     }
   };
 
@@ -945,12 +973,12 @@ export function renderCommandDetailCard(options: {
   entries: Array<{ section?: string; line: string }>;
 }): Buffer {
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
-  const contentW = WIDTH - pad * 2;
-  const innerPadX = px(10);
+  const gap = px(6); // 24 px
+  const contentW = WIDTH - gap * 2;
+  const innerPadX = px(7);
   const innerW = contentW - innerPadX * 2;
-  const lineH = FONT_SIZE.label + px(3); // 33 px
-  const rowGap = px(7); // 21 px
+  const lineH = FONT_SIZE.label + 8; // 28 px
+  const rowGap = px(5); // 20 px
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
   const cleanTitle = toSentenceTitle(options.title);
@@ -964,29 +992,24 @@ export function renderCommandDetailCard(options: {
     setMcFont(probe, FONT_SIZE.label, 400);
     const descLines = wrapText(probe, desc, innerW, 2);
     const height = cmd
-      ? FONT_SIZE.label + px(2) + descLines.length * lineH
+      ? FONT_SIZE.label + 6 + descLines.length * lineH
       : descLines.length * lineH;
     return { cmd, descLines, height };
   });
 
-  const panelPadY = px(10);
+  const panelPadY = px(7);
   const panelH =
     prepared.length > 0
       ? panelPadY * 2 +
         prepared.reduce((a, b) => a + b.height, 0) +
         (prepared.length - 1) * rowGap
-      : px(36);
-  const HEIGHT = startY + panelH + pad;
+      : px(24);
+  const HEIGHT = startY + panelH + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawBackground(ctx, WIDTH, HEIGHT);
-
-  drawHeader(ctx, WIDTH, {
-    title: cleanTitle,
-    subtitle: options.subtitle,
-  });
-
-  drawBevelPanel(ctx, pad, startY, contentW, panelH);
+  drawHeader(ctx, WIDTH, { title: cleanTitle, subtitle: options.subtitle });
+  drawBevelPanel(ctx, gap, startY, contentW, panelH);
 
   let cursorY = startY + panelPadY;
   ctx.textBaseline = 'top';
@@ -996,18 +1019,18 @@ export function renderCommandDetailCard(options: {
       drawMcText(
         ctx,
         truncateText(ctx, item.cmd, innerW),
-        pad + innerPadX,
+        gap + innerPadX,
         cursorY,
-        MC.gold
+        MC.text
       );
       setMcFont(ctx, FONT_SIZE.label, 400);
       item.descLines.forEach((l, li) => {
         drawMcText(
           ctx,
           l,
-          pad + innerPadX,
-          cursorY + FONT_SIZE.label + px(2) + li * lineH,
-          MC.text
+          gap + innerPadX,
+          cursorY + FONT_SIZE.label + 6 + li * lineH,
+          MC.textSecondary
         );
       });
     } else {
@@ -1016,7 +1039,7 @@ export function renderCommandDetailCard(options: {
         drawMcText(
           ctx,
           l,
-          pad + innerPadX,
+          gap + innerPadX,
           cursorY + li * lineH,
           MC.textSecondary
         );
@@ -1031,13 +1054,13 @@ export function renderCommandDetailCard(options: {
 
 export function renderCommandsOverviewCard(sections: CommandSection[]): Buffer {
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
-  const contentW = WIDTH - pad * 2;
-  const innerPadX = px(10);
+  const gap = px(6); // 24 px
+  const contentW = WIDTH - gap * 2;
+  const innerPadX = px(7);
   const cols = 2;
-  const colGap = px(10);
+  const colGap = px(7);
   const colW = Math.floor((contentW - innerPadX * 2 - colGap) / cols);
-  const lineH = FONT_SIZE.label + px(3); // 33 px
+  const lineH = FONT_SIZE.label + 8; // 28 px
 
   const probe = createMcCanvas(WIDTH, 200).ctx;
   const startY = drawHeader(probe, WIDTH, {
@@ -1067,12 +1090,12 @@ export function renderCommandsOverviewCard(sections: CommandSection[]): Buffer {
     return {
       title: toSentenceTitle(section.title),
       previewLines,
-      height: FONT_SIZE.label + px(3) + previewLines.length * lineH,
+      height: FONT_SIZE.label + 8 + previewLines.length * lineH,
     };
   });
 
   const rows = Math.max(1, Math.ceil(prepared.length / cols));
-  const rowGap = px(10);
+  const rowGap = px(7);
   const rowHeights: number[] = [];
   for (let r = 0; r < rows; r++) {
     const left = prepared[r * 2];
@@ -1080,22 +1103,20 @@ export function renderCommandsOverviewCard(sections: CommandSection[]): Buffer {
     rowHeights.push(Math.max(left?.height ?? 0, right?.height ?? 0));
   }
 
-  const panelPadY = px(10);
+  const panelPadY = px(7);
   const panelH =
     panelPadY * 2 +
     rowHeights.reduce((a, b) => a + b, 0) +
     Math.max(0, rows - 1) * rowGap;
-  const HEIGHT = startY + panelH + pad;
+  const HEIGHT = startY + panelH + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   drawBackground(ctx, WIDTH, HEIGHT);
-
   drawHeader(ctx, WIDTH, {
     title: 'Oyun içi komutlar',
     subtitle: 'Detay için kategori seç veya kelime ara.',
   });
-
-  drawBevelPanel(ctx, pad, startY, contentW, panelH);
+  drawBevelPanel(ctx, gap, startY, contentW, panelH);
 
   let cursorY = startY + panelPadY;
   ctx.textBaseline = 'top';
@@ -1103,10 +1124,10 @@ export function renderCommandsOverviewCard(sections: CommandSection[]): Buffer {
     for (let c = 0; c < cols; c++) {
       const item = prepared[r * cols + c];
       if (!item) continue;
-      const cx = pad + innerPadX + c * (colW + colGap);
+      const cx = gap + innerPadX + c * (colW + colGap);
 
       setMcFont(ctx, FONT_SIZE.label, 700);
-      drawMcText(ctx, truncateText(ctx, item.title, colW), cx, cursorY, MC.gold);
+      drawMcText(ctx, truncateText(ctx, item.title, colW), cx, cursorY, MC.text);
 
       setMcFont(ctx, FONT_SIZE.label, 400);
       item.previewLines.forEach((line, li) => {
@@ -1114,7 +1135,7 @@ export function renderCommandsOverviewCard(sections: CommandSection[]): Buffer {
           ctx,
           line,
           cx,
-          cursorY + FONT_SIZE.label + px(3) + li * lineH,
+          cursorY + FONT_SIZE.label + 8 + li * lineH,
           MC.textSecondary
         );
       });

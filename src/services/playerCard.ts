@@ -6,8 +6,10 @@ import {
   createMcCanvas,
   drawBackground,
   drawBevelPanel,
+  drawMcBadge,
   drawMcText,
-  drawStatItem,
+  drawSlotWithIcon,
+  drawTwoStepPixelPodium,
   formatDateTr,
   formatDecimal,
   formatInt,
@@ -34,165 +36,160 @@ export async function renderPlayerCard(
   const hasBalanceRow = hasMoney || hasShards;
 
   const WIDTH = CARD_WIDTH; // 1080 px
-  const pad = px(10); // 30 px
-  const gap = px(8); // 24 px
+  const gap = px(6); // 24 px equal outer margin & panel gap everywhere!
 
-  const skinPanelW = px(82); // 246 px
-  const rightX = pad + skinPanelW + gap; // 300 px
-  const rightW = WIDTH - rightX - pad; // 750 px
+  const leftW = px(76); // 304 px
+  const rightX = gap + leftW + gap; // 352 px
+  const rightW = WIDTH - rightX - gap; // 704 px
 
-  // Header height on flat #1D1D21 canvas
-  const headerTop = pad;
-  const nameY = headerTop;
-  const metaY = nameY + FONT_SIZE.title + px(4); // +60 px
-  const statusY = metaY + FONT_SIZE.label + px(3); // +33 px
-  const hasMetaLine = Boolean(profile.rank || profile.team);
-  const actualStatusY = hasMetaLine ? statusY : metaY;
+  // Header block on right top: Name (44px) + 12px + Rank badge (36px) = 92px
+  const headerY = gap;
+  const badgeY = headerY + FONT_SIZE.hero + 12; // +56 px
+  const headerBottom = badgeY + 36; // +92 px
 
-  const panelsStartY = actualStatusY + FONT_SIZE.label + px(8);
+  // Panel 1 (PvP): 3 equal columns (Öldürme, Ölüm, KDR) with BIGGEST numbers (44px)
+  const pvpY = headerBottom + gap;
+  const pvpH = px(40); // 160 px
 
-  // Panel 1: 2 prominent hero stats (Oyun süresi, Öldürme)
-  const heroPanelH = px(42); // 126 px
+  // Panel 2 (Dünya): 2x2 grid (Oyun süresi, Mob öldürme, Kırılan blok, Koyulan blok)
+  const worldY = pvpY + pvpH + gap;
+  const worldRows = hasBalanceRow ? 3 : 2;
+  const worldRowH = px(22); // 88 px
+  const worldRowGap = px(5); // 20 px
+  const worldPadY = px(6); // 24 px
+  const worldH =
+    worldPadY * 2 + worldRows * worldRowH + (worldRows - 1) * worldRowGap;
 
-  // Panel 2: Secondary stats in 2-col uniform grid (3 rows, or 4 if balances enabled)
-  const secondaryRows = hasBalanceRow ? 4 : 3;
-  const rowStep = px(32); // 96 px per row
-  const panelPadY = px(8); // 24 px top/bottom
-  const secondaryPanelH =
-    panelPadY * 2 + (secondaryRows - 1) * rowStep + FONT_SIZE.label + FONT_SIZE.value + px(4);
-
-  const panelsBottom = panelsStartY + heroPanelH + gap + secondaryPanelH;
-  const HEIGHT = panelsBottom + pad;
+  const panelsBottom = worldY + worldH;
+  const footerY = panelsBottom + gap;
+  const HEIGHT = footerY + FONT_SIZE.label + gap;
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   const skinImage = await loadRemoteImage(getPlayerBodyUrl(profile.name, 256));
 
   drawBackground(ctx, WIDTH, HEIGHT);
 
-  // 1. Left Flat Skin Panel (Single bevel panel, skin standing directly on flat ground — NO podium, NO shadow!)
-  const skinPanelH = panelsBottom - pad;
-  drawBevelPanel(ctx, pad, pad, skinPanelW, skinPanelH);
+  // ==========================================================================
+  // 1. Left Skin Panel (Character + 2-step sharp pixel podium vertically centered + status below)
+  // ==========================================================================
+  const skinPanelH = panelsBottom - gap;
+  drawBevelPanel(ctx, gap, gap, leftW, skinPanelH);
+
+  const stageCx = gap + Math.floor(leftW / 2);
+  const statusBadgeH = 36;
+  const statusBadgeY = gap + skinPanelH - px(6) - statusBadgeH;
+
+  // Center character + 2-step pixel podium vertically in the space above the status badge
+  const availableTop = gap + px(5);
+  const availableBottom = statusBadgeY - px(4);
+  const availableH = availableBottom - availableTop;
+
+  const podiumScale = 0.92;
+  const podiumBottomOffset = Math.round(116 * podiumScale); // bottom tip of lower slab below topCy
+  const skinH = Math.min(344, availableH - podiumBottomOffset - 8);
+  const totalAssemblyH = skinH - 14 + podiumBottomOffset;
+  const assemblyTopY = availableTop + Math.floor((availableH - totalAssemblyH) / 2);
+  const podiumTopCy = assemblyTopY + skinH - 14;
+
+  // Sharp 2-step pixel-block podium (NO soft shadow!)
+  drawTwoStepPixelPodium(ctx, stageCx, podiumTopCy, podiumScale);
 
   if (skinImage) {
-    const innerPadY = px(10);
-    const maxSkinH = skinPanelH - innerPadY * 2;
-    const maxSkinW = skinPanelW - px(12);
     const aspect = skinImage.width / skinImage.height;
-
-    let drawH = Math.min(maxSkinH, px(152)); // up to 456 px
-    let drawW = Math.round(drawH * aspect);
-    if (drawW > maxSkinW) {
-      drawW = maxSkinW;
-      drawH = Math.round(drawW / aspect);
-    }
-
-    const skinX = pad + Math.floor((skinPanelW - drawW) / 2);
-    // Feet rest cleanly on the flat ground near bottom of panel
-    const skinY = pad + skinPanelH - innerPadY - drawH;
-
+    const drawW = Math.round(skinH * aspect);
+    const skinX = Math.round(stageCx - drawW / 2);
+    const skinY = Math.round(podiumTopCy + 14 - skinH);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(skinImage, skinX, skinY, drawW, drawH);
+    ctx.drawImage(skinImage, skinX, skinY, drawW, skinH);
   }
 
-  // 2. Right Header directly on #1D1D21 (NO box, NO divider line)
-  const brand = 'tesmp.net';
-  setMcFont(ctx, FONT_SIZE.label, 400);
-  ctx.textBaseline = 'top';
-  const brandW = Math.ceil(ctx.measureText(brand).width);
-  drawMcText(ctx, brand, rightX + rightW, nameY + px(4), MC.gold, 'right');
-
-  setMcFont(ctx, FONT_SIZE.title, 700);
-  const maxNameW = rightW - brandW - px(6);
-  drawMcText(
+  // Status badge centered below podium
+  const statusText = profile.online ? 'Çevrimiçi' : 'Çevrimdışı';
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  const estStatusW = Math.ceil(ctx.measureText(statusText).width) + 40;
+  drawMcBadge(
     ctx,
-    truncateText(ctx, profile.name, maxNameW),
-    rightX,
-    nameY,
-    MC.text,
-    'left'
+    Math.round(stageCx - estStatusW / 2),
+    statusBadgeY,
+    statusText,
+    {
+      fill: profile.online ? MC.greenBg : MC.bg,
+      border: profile.online ? MC.green : MC.bevelLight,
+      textColor: profile.online ? MC.green : MC.textSecondary,
+      dotColor: profile.online ? MC.green : MC.textSecondary,
+      height: statusBadgeH,
+    }
   );
 
-  // Optional Rank (Gold #FFAA00) & Team (#AAAAAA) directly on canvas
-  if (hasMetaLine) {
-    setMcFont(ctx, FONT_SIZE.label, 400);
-    let cursorX = rightX;
-    if (profile.rank) {
-      drawMcText(ctx, profile.rank, cursorX, metaY, MC.gold, 'left');
-      cursorX += Math.ceil(ctx.measureText(profile.rank).width);
-    }
-    if (profile.team) {
-      const teamText = profile.rank ? `  ·  ${profile.team}` : profile.team;
-      drawMcText(
-        ctx,
-        truncateText(ctx, teamText, rightX + rightW - cursorX),
-        cursorX,
-        metaY,
-        MC.textSecondary,
-        'left'
-      );
-    }
-  }
+  // ==========================================================================
+  // 2. Right Top Header: Big Username + tesmp.net (gold) + Rank (gold) & Clan
+  // ==========================================================================
+  const brand = 'tesmp.net';
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  ctx.textBaseline = 'top';
+  const brandW = Math.ceil(ctx.measureText(brand).width);
+  drawMcText(ctx, brand, rightX + rightW, headerY + 10, MC.gold, 'right', 2);
 
-  // Status line: Online -> ONLY "Çevrimiçi" (#55FF55); Offline -> "Son görülme: X önce" (#AAAAAA)
-  setMcFont(ctx, FONT_SIZE.label, 400);
-  if (profile.online) {
-    drawMcText(ctx, 'Çevrimiçi', rightX, actualStatusY, MC.green, 'left');
-  } else {
-    const lastSeen = `Son görülme: ${formatRelativeTr(profile.last_seen_at)}`;
+  setMcFont(ctx, FONT_SIZE.hero, 700);
+  drawMcText(
+    ctx,
+    truncateText(ctx, profile.name, rightW - brandW - 20),
+    rightX,
+    headerY,
+    MC.text,
+    'left',
+    4
+  );
+
+  // Rank badge immediately underneath username (gold ONLY on logo & rank)
+  let tagX = rightX;
+  const rankLabel = profile.rank ? profile.rank : 'Oyuncu';
+  const hasRank = Boolean(profile.rank);
+  tagX +=
+    drawMcBadge(ctx, tagX, badgeY, rankLabel, {
+      fill: hasRank ? MC.goldBg : MC.panel,
+      border: hasRank ? MC.gold : MC.bevelLight,
+      textColor: hasRank ? MC.gold : MC.textSecondary,
+      height: 36,
+    }) + 16;
+
+  if (profile.team) {
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'middle';
     drawMcText(
       ctx,
-      truncateText(ctx, lastSeen, rightW),
-      rightX,
-      actualStatusY,
+      truncateText(ctx, `Klan: ${profile.team}`, rightX + rightW - tagX),
+      tagX,
+      badgeY + 19,
       MC.textSecondary,
-      'left'
+      'left',
+      2
     );
   }
 
-  // 3. Primary Hero Panel (2 prominent standout metrics: Oyun süresi & Öldürme)
-  drawBevelPanel(ctx, rightX, panelsStartY, rightW, heroPanelH);
+  // ==========================================================================
+  // 3. Panel 1 (PvP): 3 equal columns — Öldürme | Ölüm | KDR (BIGGEST numbers)
+  // ==========================================================================
+  drawBevelPanel(ctx, rightX, pvpY, rightW, pvpH);
 
-  const innerPadX = px(8); // 24 px
-  const colGap = px(6); // 18 px
-  const colW = Math.floor((rightW - innerPadX * 2 - colGap) / 2);
+  const pvpPadX = px(6); // 24 px
+  const pvpColW = Math.floor((rightW - pvpPadX * 2) / 3);
+  const computedKdr =
+    profile.deaths === 0 ? profile.kills : profile.kdr;
+  const kdrColor = computedKdr >= 1 ? MC.green : MC.red;
 
-  drawStatItem(ctx, {
-    x: rightX + innerPadX,
-    y: panelsStartY + px(8),
-    maxWidth: colW,
-    icon: ICONS_16.clock,
-    label: 'Oyun süresi',
-    value: formatPlaytime(profile.playtime_seconds),
-    valueColor: MC.text,
-    prominent: true,
-  });
-
-  drawStatItem(ctx, {
-    x: rightX + innerPadX + colW + colGap,
-    y: panelsStartY + px(8),
-    maxWidth: colW,
-    icon: ICONS_16.sword,
-    label: 'Öldürme',
-    value: formatInt(profile.kills),
-    valueColor: MC.gold,
-    prominent: true,
-  });
-
-  // 4. Secondary Stats Panel (Single panel level, separated by whitespace — NO lines!)
-  const secY = panelsStartY + heroPanelH + gap;
-  drawBevelPanel(ctx, rightX, secY, rightW, secondaryPanelH);
-
-  const kdrValue =
-    profile.deaths === 0
-      ? formatDecimal(profile.kills, 2)
-      : formatDecimal(profile.kdr, 2);
-
-  const secondaryItems: Array<{
+  const pvpStats: Array<{
     icon: Sprite16;
     label: string;
     value: string;
     color: string;
   }> = [
+    {
+      icon: ICONS_16.sword,
+      label: 'Öldürme',
+      value: formatInt(profile.kills),
+      color: MC.text,
+    },
     {
       icon: ICONS_16.skull,
       label: 'Ölüm',
@@ -202,65 +199,150 @@ export async function renderPlayerCard(
     {
       icon: ICONS_16.star,
       label: 'KDR',
-      value: kdrValue,
-      color: MC.text,
+      value: formatDecimal(computedKdr, 2),
+      color: kdrColor,
+    },
+  ];
+
+  const pvpSlotSize = px(12); // 48 px (4px bevel + 4px pad + 32px icon + 4px pad + 4px bevel)
+  pvpStats.forEach((stat, idx) => {
+    const cx = rightX + pvpPadX + idx * pvpColW;
+    const colMaxW = pvpColW - 12;
+
+    // Recessed inventory slot + 16x16 icon (2x = 32px)
+    drawSlotWithIcon(ctx, stat.icon, cx, pvpY + px(6), pvpSlotSize, 2);
+
+    // Label right next to inventory slot
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'middle';
+    drawMcText(
+      ctx,
+      stat.label,
+      cx + pvpSlotSize + 12,
+      pvpY + px(6) + Math.floor(pvpSlotSize / 2) + 1,
+      MC.textSecondary,
+      'left',
+      2
+    );
+
+    // Biggest number underneath (44 px bold, auto-steps to 36 px only for extreme 9+ digit values)
+    setMcFont(ctx, FONT_SIZE.hero, 700);
+    ctx.textBaseline = 'top';
+    let valText = stat.value;
+    if (ctx.measureText(valText).width > colMaxW) {
+      setMcFont(ctx, px(8), 700); // 32 px fallback for huge numbers like 12.345,00
+      valText = truncateText(ctx, valText, colMaxW);
+    }
+    drawMcText(ctx, valText, cx, pvpY + px(6) + pvpSlotSize + 16, stat.color, 'left', 4);
+  });
+
+  // ==========================================================================
+  // 4. Panel 2 (Dünya): 2x2 grid with recessed inventory slots
+  // ==========================================================================
+  drawBevelPanel(ctx, rightX, worldY, rightW, worldH);
+
+  const worldPadX = px(6); // 24 px
+  const worldColGap = px(5); // 20 px
+  const worldColW = Math.floor((rightW - worldPadX * 2 - worldColGap) / 2);
+  const worldSlotSize = px(16); // 64 px (4px bevel + 4px pad + 48px 3x icon + 4px pad + 4px bevel)
+
+  const worldStats: Array<{
+    icon: Sprite16;
+    label: string;
+    value: string;
+  }> = [
+    {
+      icon: ICONS_16.clock,
+      label: 'Oyun süresi',
+      value: formatPlaytime(profile.playtime_seconds),
     },
     {
       icon: ICONS_16.creeper,
       label: 'Mob öldürme',
       value: formatInt(profile.mobs_killed),
-      color: MC.text,
     },
     {
       icon: ICONS_16.pickaxe,
       label: 'Kırılan blok',
       value: formatInt(profile.blocks_broken),
-      color: MC.text,
     },
     {
       icon: ICONS_16.grass,
       label: 'Koyulan blok',
       value: formatInt(profile.blocks_placed),
-      color: MC.text,
-    },
-    {
-      icon: ICONS_16.book,
-      label: 'İlk giriş',
-      value: formatDateTr(profile.first_seen_at),
-      color: MC.text,
     },
   ];
 
   if (hasMoney) {
-    secondaryItems.push({
+    worldStats.push({
       icon: ICONS_16.coin,
       label: 'Para',
       value: formatMoney(profile.money_minor ?? 0),
-      color: MC.gold,
     });
   }
   if (hasShards) {
-    secondaryItems.push({
+    worldStats.push({
       icon: ICONS_16.shard,
       label: 'Shard',
       value: formatInt(profile.shards ?? 0),
-      color: MC.text,
     });
   }
 
-  secondaryItems.forEach((item, idx) => {
+  worldStats.forEach((stat, idx) => {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
-    drawStatItem(ctx, {
-      x: rightX + innerPadX + col * (colW + colGap),
-      y: secY + panelPadY + row * rowStep,
-      maxWidth: colW,
-      icon: item.icon,
-      label: item.label,
-      value: item.value,
-      valueColor: item.color,
-    });
+    const sx = rightX + worldPadX + col * (worldColW + worldColGap);
+    const sy = worldY + worldPadY + row * (worldRowH + worldRowGap);
+
+    // Recessed inventory slot with 3x (48x48) 16x16 pixel icon
+    const slotY = sy + Math.floor((worldRowH - worldSlotSize) / 2);
+    drawSlotWithIcon(ctx, stat.icon, sx, slotY, worldSlotSize, 3);
+
+    const textX = sx + worldSlotSize + 16;
+    const textMaxW = worldColW - worldSlotSize - 16;
+
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'top';
+    drawMcText(
+      ctx,
+      truncateText(ctx, stat.label, textMaxW),
+      textX,
+      slotY + 4,
+      MC.textSecondary,
+      'left',
+      2
+    );
+
+    setMcFont(ctx, FONT_SIZE.value, 700);
+    let valStr = stat.value;
+    if (ctx.measureText(valStr).width > textMaxW) {
+      setMcFont(ctx, px(6), 700); // 24 px fallback for extreme 13+ char durations
+      valStr = truncateText(ctx, valStr, textMaxW);
+    }
+    drawMcText(ctx, valStr, textX, slotY + 32, MC.text, 'left', 3);
   });
+
+  // ==========================================================================
+  // 5. Bottom Row: İlk giriş (+ Son görülme ONLY when offline; NO UUID!)
+  // ==========================================================================
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  ctx.textBaseline = 'top';
+  const firstSeenStr = `İlk giriş: ${formatDateTr(profile.first_seen_at)}`;
+
+  if (profile.online) {
+    drawMcText(ctx, firstSeenStr, gap, footerY, MC.textSecondary, 'left', 2);
+  } else {
+    const lastSeenStr = `Son görülme: ${formatRelativeTr(profile.last_seen_at)}`;
+    drawMcText(
+      ctx,
+      `${firstSeenStr}   ·   ${lastSeenStr}`,
+      gap,
+      footerY,
+      MC.textSecondary,
+      'left',
+      2
+    );
+  }
 
   return canvas.toBuffer('image/png');
 }
@@ -270,9 +352,9 @@ export async function renderSkinCard(
   view: 'body' | 'head',
   rank: string | null = null
 ): Promise<Buffer> {
-  const WIDTH = px(240); // 720 px
-  const HEIGHT = px(216); // 648 px
-  const pad = px(10); // 30 px
+  const WIDTH = 720;
+  const HEIGHT = 680;
+  const gap = px(6); // 24 px
 
   const { canvas, ctx } = createMcCanvas(WIDTH, HEIGHT);
   const imageUrl =
@@ -283,47 +365,53 @@ export async function renderSkinCard(
 
   drawBackground(ctx, WIDTH, HEIGHT);
 
-  // Header directly on #1D1D21
   const brand = 'tesmp.net';
-  setMcFont(ctx, FONT_SIZE.label, 400);
+  setMcFont(ctx, FONT_SIZE.label, 700);
   ctx.textBaseline = 'top';
   const brandW = Math.ceil(ctx.measureText(brand).width);
-  drawMcText(ctx, brand, WIDTH - pad, pad + px(4), MC.gold, 'right');
+  drawMcText(ctx, brand, WIDTH - gap, gap + 10, MC.gold, 'right', 2);
 
-  setMcFont(ctx, FONT_SIZE.title, 700);
+  setMcFont(ctx, FONT_SIZE.hero, 700);
   drawMcText(
     ctx,
-    truncateText(ctx, playerName, WIDTH - pad * 2 - brandW - px(6)),
-    pad,
-    pad,
+    truncateText(ctx, playerName, WIDTH - gap * 2 - brandW - 20),
+    gap,
+    gap,
     MC.text,
-    'left'
+    'left',
+    4
   );
 
-  let panelY = pad + FONT_SIZE.title + px(6);
+  let panelY = gap + FONT_SIZE.hero + gap;
   if (rank) {
-    setMcFont(ctx, FONT_SIZE.label, 400);
-    drawMcText(ctx, rank, pad, pad + FONT_SIZE.title + px(3), MC.gold, 'left');
-    panelY = pad + FONT_SIZE.title + px(3) + FONT_SIZE.label + px(8);
+    drawMcBadge(ctx, gap, gap + FONT_SIZE.hero + 12, rank, {
+      fill: MC.goldBg,
+      border: MC.gold,
+      textColor: MC.gold,
+      height: 36,
+    });
+    panelY = gap + FONT_SIZE.hero + 12 + 36 + gap;
   }
 
-  // Flat beveled panel — player skin directly on flat ground, NO podium, NO shadow!
-  const panelH = HEIGHT - panelY - pad;
-  drawBevelPanel(ctx, pad, panelY, WIDTH - pad * 2, panelH);
+  const panelH = HEIGHT - panelY - gap;
+  drawBevelPanel(ctx, gap, panelY, WIDTH - gap * 2, panelH);
+
+  const cx = Math.floor(WIDTH / 2);
+  const podiumTopCy = panelY + Math.floor(panelH * 0.74);
+  drawTwoStepPixelPodium(ctx, cx, podiumTopCy, 1.05);
 
   if (skinImage) {
     ctx.imageSmoothingEnabled = false;
-    const innerPad = px(10);
     if (view === 'body') {
-      const drawH = panelH - innerPad * 2;
-      const drawW = Math.round(drawH * (skinImage.width / skinImage.height));
-      const sx = Math.floor((WIDTH - drawW) / 2);
-      const sy = panelY + panelH - innerPad - drawH;
-      ctx.drawImage(skinImage, sx, sy, drawW, drawH);
+      const targetH = 352;
+      const drawW = Math.round(targetH * (skinImage.width / skinImage.height));
+      const sx = Math.round(cx - drawW / 2);
+      const sy = Math.round(podiumTopCy + 14 - targetH);
+      ctx.drawImage(skinImage, sx, sy, drawW, targetH);
     } else {
-      const size = px(88); // 264 px
-      const sx = Math.floor((WIDTH - size) / 2);
-      const sy = panelY + Math.floor((panelH - size) / 2);
+      const size = 224;
+      const sx = Math.round(cx - size / 2);
+      const sy = Math.round(podiumTopCy - 248);
       ctx.drawImage(skinImage, sx, sy, size, size);
     }
   }

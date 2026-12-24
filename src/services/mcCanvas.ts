@@ -17,39 +17,43 @@ const FONTS_DIR = resolve(__dirname, '..', '..', 'assets', 'fonts');
 let fontsInitialized = false;
 
 /**
- * Strict integer base pixel unit (Minecraft GUI Scale 3).
- * Every border, bevel, shadow, icon pixel, font size, and spacing is an exact multiple of U.
+ * Base pixel unit U = 4 px (distinct 4 px Minecraft inventory bevels).
  */
-export const U = 3;
+export const U = 4;
 export const px = (units: number): number => units * U;
 
-export const CARD_WIDTH = px(360); // 1080 px
+export const CARD_WIDTH = 1080; // 270 * U
 
 export const FONT_FAMILY = 'Monocraft';
 
 /**
- * Maximum 3 font sizes across the entire design system (min 24 px at 1080 px width).
+ * Integer-multiple Monocraft font sizes (multiples of U = 4 px).
  */
 export const FONT_SIZE = {
-  title: px(16), // 48 px
-  value: px(12), // 36 px
-  label: px(8),  // 24 px
+  hero: px(11),  // 44 px (username, PvP big numbers, card titles)
+  value: px(7),  // 28 px (world stats, medium values)
+  label: px(5),  // 20 px (labels, badges, footer, body)
 } as const;
 
 /**
- * Exact Minecraft In-Game UI Palette (Inventory / Tooltip / Scoreboard).
- * No other UI colors allowed.
+ * Minecraft In-Game Inventory Palette.
+ * Gold (#FFAA00) is strictly reserved for logo (tesmp.net) and rank.
+ * Green (#55FF55) and Red (#FF5555) for semantic states (online, KDR >= 1 / < 1, allowed / banned).
  */
 export const MC = {
   bg: '#1D1D21',
   panel: '#2B2B30',
+  slotBg: '#1D1D21',
   bevelLight: '#4A4A52',
   bevelDark: '#0E0E10',
   text: '#FFFFFF',
   textSecondary: '#AAAAAA',
   gold: '#FFAA00',
+  goldBg: '#2B2416',
   green: '#55FF55',
+  greenBg: '#1A2C1D',
   red: '#FF5555',
+  redBg: '#2E1A1D',
 } as const;
 
 export function ensureFontsRegistered(): void {
@@ -85,7 +89,7 @@ export function setMcFont(
 }
 
 /**
- * Draws crisp Minecraft text with hard 1U right/bottom drop shadow, zero blur, zero letter-spacing.
+ * Hard Minecraft pixel drop shadow (no blur).
  */
 export function drawMcText(
   ctx: SKRSContext2D,
@@ -93,20 +97,20 @@ export function drawMcText(
   x: number,
   y: number,
   color: string = MC.text,
-  align: 'left' | 'right' | 'center' = 'left'
+  align: 'left' | 'right' | 'center' = 'left',
+  shadowOffset = 2
 ): void {
   const rx = Math.round(x);
   const ry = Math.round(y);
   ctx.textAlign = align;
-  ctx.fillStyle = MC.bevelDark;
-  ctx.fillText(text, rx + U, ry + U);
+  if (shadowOffset > 0) {
+    ctx.fillStyle = MC.bevelDark;
+    ctx.fillText(text, rx + shadowOffset, ry + shadowOffset);
+  }
   ctx.fillStyle = color;
   ctx.fillText(text, rx, ry);
 }
 
-/**
- * Draws a flat #1D1D21 Minecraft background with 0px sharp corners.
- */
 export function drawBackground(
   ctx: SKRSContext2D,
   width: number,
@@ -117,39 +121,283 @@ export function drawBackground(
 }
 
 /**
- * Draws a single-level Minecraft inventory panel:
- * top-left 1U bevelLight (#4A4A52), bottom-right 1U bevelDark (#0E0E10), fill #2B2B30.
+ * Raised Minecraft inventory panel with distinct 4 px bevel:
+ * top & left light (#4A4A52), bottom & right dark (#0E0E10), sharp 0 px corners.
  */
 export function drawBevelPanel(
   ctx: SKRSContext2D,
   x: number,
   y: number,
   w: number,
-  h: number
+  h: number,
+  fill: string = MC.panel
 ): void {
   const rx = Math.round(x);
   const ry = Math.round(y);
   const rw = Math.round(w);
   const rh = Math.round(h);
+  const b = U; // 4 px
 
-  // Fill
-  ctx.fillStyle = MC.panel;
+  ctx.fillStyle = fill;
   ctx.fillRect(rx, ry, rw, rh);
 
-  // Top & Left light bevel (1U)
+  // Top & Left highlight (4 px)
   ctx.fillStyle = MC.bevelLight;
-  ctx.fillRect(rx, ry, rw - U, U);
-  ctx.fillRect(rx, ry, U, rh - U);
+  ctx.fillRect(rx, ry, rw - b, b);
+  ctx.fillRect(rx, ry, b, rh - b);
 
-  // Bottom & Right dark bevel (1U)
+  // Bottom & Right shadow (4 px)
   ctx.fillStyle = MC.bevelDark;
-  ctx.fillRect(rx + U, ry + rh - U, rw - U, U);
-  ctx.fillRect(rx + rw - U, ry + U, U, rh - U);
+  ctx.fillRect(rx + b, ry + rh - b, rw - b, b);
+  ctx.fillRect(rx + rw - b, ry + b, b, rh - b);
 
-  // Corner neutral pixels (classic MC bevel transition)
+  // Neutral transition corners
+  ctx.fillStyle = fill;
+  ctx.fillRect(rx + rw - b, ry, b, b);
+  ctx.fillRect(rx, ry + rh - b, b, b);
+}
+
+/**
+ * Recessed Minecraft inventory slot square for icons:
+ * top & left dark (#0E0E10), bottom & right light (#4A4A52), inner fill #1D1D21.
+ */
+export function drawInventorySlot(
+  ctx: SKRSContext2D,
+  x: number,
+  y: number,
+  size: number,
+  bevel = U
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const s = Math.round(size);
+
+  ctx.fillStyle = MC.slotBg;
+  ctx.fillRect(rx, ry, s, s);
+
+  // Top & Left recessed dark bevel
+  ctx.fillStyle = MC.bevelDark;
+  ctx.fillRect(rx, ry, s - bevel, bevel);
+  ctx.fillRect(rx, ry, bevel, s - bevel);
+
+  // Bottom & Right recessed light bevel
+  ctx.fillStyle = MC.bevelLight;
+  ctx.fillRect(rx + bevel, ry + s - bevel, s - bevel, bevel);
+  ctx.fillRect(rx + s - bevel, ry + bevel, bevel, s - bevel);
+
+  // Corner transition pixels
   ctx.fillStyle = MC.panel;
-  ctx.fillRect(rx + rw - U, ry, U, U);
-  ctx.fillRect(rx, ry + rh - U, U, U);
+  ctx.fillRect(rx + s - bevel, ry, bevel, bevel);
+  ctx.fillRect(rx, ry + s - bevel, bevel, bevel);
+}
+
+/**
+ * Sharp 0px Minecraft badge with crisp 2px border (flat, zero blur/glow).
+ */
+export function drawMcBadge(
+  ctx: SKRSContext2D,
+  x: number,
+  y: number,
+  text: string,
+  options: {
+    fill?: string;
+    border?: string;
+    textColor?: string;
+    dotColor?: string;
+    height?: number;
+  } = {}
+): number {
+  const {
+    fill = MC.panel,
+    border = MC.bevelLight,
+    textColor = MC.text,
+    dotColor,
+    height = 36,
+  } = options;
+
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  const textW = Math.ceil(ctx.measureText(text).width);
+  const padX = 12;
+  const dotSpace = dotColor ? 16 : 0;
+  const totalW = padX * 2 + dotSpace + textW;
+
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+
+  ctx.fillStyle = border;
+  ctx.fillRect(rx, ry, totalW, height);
+  ctx.fillStyle = fill;
+  ctx.fillRect(rx + 2, ry + 2, totalW - 4, height - 4);
+
+  const midY = ry + Math.floor(height / 2);
+  if (dotColor) {
+    ctx.fillStyle = dotColor;
+    ctx.fillRect(rx + padX, midY - 4, 8, 8);
+  }
+
+  ctx.textBaseline = 'middle';
+  drawMcText(ctx, text, rx + padX + dotSpace, midY + 1, textColor, 'left', 2);
+
+  return totalW;
+}
+
+/**
+ * Draws a crisp 2-step pixel-block isometric stone pedestal with ZERO soft shadows or ellipses.
+ * Every edge and pixel brick facet is razor-sharp.
+ */
+function drawPixelIsometricSlab(
+  ctx: SKRSContext2D,
+  cx: number,
+  topY: number,
+  halfW: number,
+  halfD: number,
+  height: number,
+  colors: {
+    top: string;
+    topSeam: string;
+    left: string;
+    right: string;
+    outline: string;
+    topHighlight: string;
+  }
+): void {
+  const N = { x: cx, y: topY - halfD };
+  const E = { x: cx + halfW, y: topY };
+  const S = { x: cx, y: topY + halfD };
+  const W = { x: cx - halfW, y: topY };
+  const bE = { x: E.x, y: E.y + height };
+  const bS = { x: S.x, y: S.y + height };
+  const bW = { x: W.x, y: W.y + height };
+
+  // Top face
+  ctx.beginPath();
+  ctx.moveTo(N.x, N.y);
+  ctx.lineTo(E.x, E.y);
+  ctx.lineTo(S.x, S.y);
+  ctx.lineTo(W.x, W.y);
+  ctx.closePath();
+  ctx.fillStyle = colors.top;
+  ctx.fill();
+
+  // Sharp stone-block grid seams on top face
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = colors.topSeam;
+  ctx.lineWidth = 2;
+  for (let i = 1; i < 4; i++) {
+    const t = i / 4;
+    ctx.beginPath();
+    ctx.moveTo(N.x + (E.x - N.x) * t, N.y + (E.y - N.y) * t);
+    ctx.lineTo(W.x + (S.x - W.x) * t, W.y + (S.y - W.y) * t);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(N.x + (W.x - N.x) * t, N.y + (W.y - N.y) * t);
+    ctx.lineTo(E.x + (S.x - E.x) * t, E.y + (S.y - E.y) * t);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Left face
+  ctx.beginPath();
+  ctx.moveTo(W.x, W.y);
+  ctx.lineTo(S.x, S.y);
+  ctx.lineTo(bS.x, bS.y);
+  ctx.lineTo(bW.x, bW.y);
+  ctx.closePath();
+  ctx.fillStyle = colors.left;
+  ctx.fill();
+
+  // Right face (darker side)
+  ctx.beginPath();
+  ctx.moveTo(S.x, S.y);
+  ctx.lineTo(E.x, E.y);
+  ctx.lineTo(bE.x, bE.y);
+  ctx.lineTo(bS.x, bS.y);
+  ctx.closePath();
+  ctx.fillStyle = colors.right;
+  ctx.fill();
+
+  // Stone-brick mortar seam across sides
+  const midH = Math.floor(height / 2);
+  ctx.strokeStyle = colors.outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W.x, W.y + midH);
+  ctx.lineTo(S.x, S.y + midH);
+  ctx.lineTo(E.x, E.y + midH);
+  ctx.stroke();
+
+  // Crisp top front highlight ridge (Minecraft stone bevel)
+  ctx.strokeStyle = colors.topHighlight;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W.x + 2, W.y);
+  ctx.lineTo(S.x, S.y - 1);
+  ctx.lineTo(E.x - 2, E.y);
+  ctx.stroke();
+
+  // Crisp 2px dark outer outline
+  ctx.strokeStyle = colors.outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(N.x, N.y);
+  ctx.lineTo(E.x, E.y);
+  ctx.lineTo(bE.x, bE.y);
+  ctx.lineTo(bS.x, bS.y);
+  ctx.lineTo(bW.x, bW.y);
+  ctx.lineTo(W.x, W.y);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Front vertical edge
+  ctx.beginPath();
+  ctx.moveTo(S.x, S.y);
+  ctx.lineTo(bS.x, bS.y);
+  ctx.stroke();
+}
+
+export function drawTwoStepPixelPodium(
+  ctx: SKRSContext2D,
+  cx: number,
+  topCy: number,
+  scale = 1
+): void {
+  // Step 1 (lower wider stone-brick block, zero soft shadow!)
+  drawPixelIsometricSlab(
+    ctx,
+    cx,
+    topCy + Math.round(32 * scale),
+    Math.round(112 * scale),
+    Math.round(56 * scale),
+    Math.round(28 * scale),
+    {
+      top: '#34343B',
+      topSeam: '#232329',
+      left: '#26262C',
+      right: '#1A1A1F',
+      outline: MC.bevelDark,
+      topHighlight: '#4A4A52',
+    }
+  );
+
+  // Step 2 (upper carved stone pedestal block, zero soft shadow!)
+  drawPixelIsometricSlab(
+    ctx,
+    cx,
+    topCy,
+    Math.round(80 * scale),
+    Math.round(40 * scale),
+    Math.round(32 * scale),
+    {
+      top: '#42424B',
+      topSeam: '#2E2E36',
+      left: '#32323A',
+      right: '#222228',
+      outline: MC.bevelDark,
+      topHighlight: '#5A5A66',
+    }
+  );
 }
 
 export function formatInt(n: number): string {
@@ -163,15 +411,18 @@ export function formatDecimal(n: number, digits = 2): string {
   });
 }
 
+/**
+ * Exact duration format: "4g 12sa 28dk" (or "19sa 58dk" / "28dk" when higher units are 0).
+ */
 export function formatPlaytime(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const days = Math.floor(safe / 86_400);
   const hours = Math.floor((safe % 86_400) / 3_600);
   const minutes = Math.floor((safe % 3_600) / 60);
 
-  if (days > 0) return `${formatInt(days)}g ${hours}s`;
-  if (hours > 0) return `${hours}s ${minutes}dk`;
-  return `${minutes} dk`;
+  if (days > 0) return `${formatInt(days)}g ${hours}sa ${minutes}dk`;
+  if (hours > 0) return `${hours}sa ${minutes}dk`;
+  return `${minutes}dk`;
 }
 
 export function formatDateTr(isoDate: string): string {
@@ -263,71 +514,17 @@ export function wrapText(
   return lines;
 }
 
-/**
- * Uniform header directly on #1D1D21 canvas (no box, no divider line).
- * Returns the y coordinate where the first panel should begin.
- */
-export function drawHeader(
-  ctx: SKRSContext2D,
-  width: number,
-  options: {
-    title: string;
-    subtitle?: string;
-    subtitleColor?: string;
-    brand?: string;
-  }
-): number {
-  const pad = px(10); // 30 px
-  const topY = px(10); // 30 px
-  const brand = options.brand ?? 'tesmp.net';
-
-  setMcFont(ctx, FONT_SIZE.label, 400);
-  ctx.textBaseline = 'top';
-  const brandW = Math.ceil(ctx.measureText(brand).width);
-  drawMcText(ctx, brand, width - pad, topY + px(4), MC.gold, 'right');
-
-  setMcFont(ctx, FONT_SIZE.title, 700);
-  const maxTitleW = width - pad * 2 - brandW - px(8);
-  drawMcText(
-    ctx,
-    truncateText(ctx, options.title, maxTitleW),
-    pad,
-    topY,
-    MC.text,
-    'left'
-  );
-
-  let nextY = topY + FONT_SIZE.title + px(6);
-  if (options.subtitle) {
-    setMcFont(ctx, FONT_SIZE.label, 400);
-    drawMcText(
-      ctx,
-      truncateText(ctx, options.subtitle, width - pad * 2),
-      pad,
-      topY + FONT_SIZE.title + px(3),
-      options.subtitleColor ?? MC.textSecondary,
-      'left'
-    );
-    nextY = topY + FONT_SIZE.title + px(3) + FONT_SIZE.label + px(8);
-  }
-
-  return nextY;
-}
-
 export interface Sprite16 {
-  grid: string[]; // Exactly 16 rows x 16 cols
+  grid: string[]; // 16x16
   palette: Record<string, string>;
 }
 
-/**
- * Draws a 16x16 pixel-art sprite scaled by integer factor `scale` (default U = 3 -> 48x48 px).
- */
 export function drawSprite16(
   ctx: SKRSContext2D,
   sprite: Sprite16,
   x: number,
   y: number,
-  scale: number = U
+  scale = 2
 ): void {
   const rx = Math.round(x);
   const ry = Math.round(y);
@@ -345,55 +542,69 @@ export function drawSprite16(
 }
 
 /**
- * Uniform stat component used across all cards:
- * Left: 16x16 icon (48x48 px), Right: sentence-case label (24 px, #AAAAAA) + value underneath (36 px or 48 px).
+ * Draws a recessed Minecraft inventory slot with a centered 16x16 pixelated icon inside.
  */
-export function drawStatItem(
+export function drawSlotWithIcon(
   ctx: SKRSContext2D,
-  options: {
-    x: number;
-    y: number;
-    maxWidth: number;
-    icon: Sprite16;
-    label: string;
-    value: string;
-    valueColor?: string;
-    prominent?: boolean;
-  }
+  sprite: Sprite16,
+  x: number,
+  y: number,
+  slotSize: number,
+  iconScale: number
 ): void {
-  const {
-    x,
-    y,
-    maxWidth,
-    icon,
-    label,
-    value,
-    valueColor = MC.text,
-    prominent = false,
-  } = options;
+  drawInventorySlot(ctx, x, y, slotSize, U);
+  const iconPx = 16 * iconScale;
+  const offset = Math.floor((slotSize - iconPx) / 2);
+  drawSprite16(ctx, sprite, x + offset, y + offset, iconScale);
+}
 
-  const iconSize = 16 * U; // 48 px
-  const iconOffsetY = prominent ? px(4) : px(3);
-  drawSprite16(ctx, icon, x, y + iconOffsetY, U);
+export function drawHeader(
+  ctx: SKRSContext2D,
+  width: number,
+  options: {
+    title: string;
+    subtitle?: string;
+    subtitleColor?: string;
+    brand?: string;
+  }
+): number {
+  const pad = px(6); // 24 px
+  const topY = px(6); // 24 px
+  const brand = options.brand ?? 'tesmp.net';
 
-  const textX = x + iconSize + px(6); // 48 + 18 = 66 px
-  const textMaxW = Math.max(px(20), maxWidth - iconSize - px(6));
-
-  setMcFont(ctx, FONT_SIZE.label, 400);
+  setMcFont(ctx, FONT_SIZE.label, 700);
   ctx.textBaseline = 'top';
-  drawMcText(ctx, truncateText(ctx, label, textMaxW), textX, y, MC.textSecondary);
+  const brandW = Math.ceil(ctx.measureText(brand).width);
+  drawMcText(ctx, brand, width - pad, topY + 8, MC.gold, 'right', 2);
 
-  const valSize = prominent ? FONT_SIZE.title : FONT_SIZE.value;
-  setMcFont(ctx, valSize, 700);
-  const displayValue =
-    ctx.measureText(value).width > textMaxW && prominent
-      ? (() => {
-          setMcFont(ctx, FONT_SIZE.value, 700);
-          return truncateText(ctx, value, textMaxW);
-        })()
-      : truncateText(ctx, value, textMaxW);
+  setMcFont(ctx, FONT_SIZE.hero, 700);
+  const maxTitleW = width - pad * 2 - brandW - 24;
+  drawMcText(
+    ctx,
+    truncateText(ctx, options.title, maxTitleW),
+    pad,
+    topY,
+    MC.text,
+    'left',
+    3
+  );
 
-  drawMcText(ctx, displayValue, textX, y + FONT_SIZE.label + px(2), valueColor);
+  let nextY = topY + FONT_SIZE.hero + pad;
+  if (options.subtitle) {
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    drawMcText(
+      ctx,
+      truncateText(ctx, options.subtitle, width - pad * 2),
+      pad,
+      topY + FONT_SIZE.hero + 8,
+      options.subtitleColor ?? MC.textSecondary,
+      'left',
+      2
+    );
+    nextY = topY + FONT_SIZE.hero + 8 + FONT_SIZE.label + pad;
+  }
+
+  return nextY;
 }
 
 export async function loadRemoteImage(
@@ -417,10 +628,6 @@ export async function loadRemoteImage(
     clearTimeout(timeout);
   }
 }
-
-// ============================================================================
-// Genuine 16x16 Minecraft Pixel-Art Icons
-// ============================================================================
 
 export const ICONS_16: Record<string, Sprite16> = {
   sword: {
@@ -469,11 +676,7 @@ export const ICONS_16: Record<string, Sprite16> = {
       '....OOOOOOOO....',
       '................',
     ],
-    palette: {
-      O: '#0E0E10',
-      W: '#E3E3E3',
-      G: '#9E9E9E',
-    },
+    palette: { O: '#0E0E10', W: '#E3E3E3', G: '#9E9E9E' },
   },
   star: {
     grid: [
@@ -494,12 +697,7 @@ export const ICONS_16: Record<string, Sprite16> = {
       '.OOOO......OOOO.',
       '................',
     ],
-    palette: {
-      O: '#0E0E10',
-      o: '#0E0E10',
-      Y: '#FFAA00',
-      L: '#FFF0A0',
-    },
+    palette: { O: '#0E0E10', o: '#0E0E10', Y: '#FFAA00', L: '#FFF0A0' },
   },
   clock: {
     grid: [
@@ -547,17 +745,13 @@ export const ICONS_16: Record<string, Sprite16> = {
       'OGGGGGGGGGGGGGGO',
       'OOOOOOOOOOOOOOOO',
     ],
-    palette: {
-      O: '#0E0E10',
-      G: '#47A036',
-      L: '#74C960',
-    },
+    palette: { O: '#0E0E10', G: '#47A036', L: '#74C960' },
   },
   pickaxe: {
     grid: [
       '....OOOOOOOO....',
       '..OODDDDDDDDOO..',
-      '.ODDLDLLLLDLDD0.',
+      '.ODDLDLLLLDLDDO.',
       '.ODDDDOOOODDDDO.',
       'ODDDDO.OB.ODDDDO',
       'ODDO...OBO..ODDO',
@@ -572,13 +766,7 @@ export const ICONS_16: Record<string, Sprite16> = {
       '................',
       '................',
     ],
-    palette: {
-      O: '#0E0E10',
-      '0': '#0E0E10',
-      D: '#3CD0C9',
-      L: '#A4FAF5',
-      B: '#896727',
-    },
+    palette: { O: '#0E0E10', D: '#3CD0C9', L: '#A4FAF5', B: '#896727' },
   },
   grass: {
     grid: [
@@ -626,12 +814,7 @@ export const ICONS_16: Record<string, Sprite16> = {
       'ORRRRRRRRRRRRRRO',
       'OOOOOOOOOOOOOOOO',
     ],
-    palette: {
-      O: '#0E0E10',
-      R: '#8A2B2B',
-      D: '#5B1A1A',
-      L: '#C24A4A',
-    },
+    palette: { O: '#0E0E10', R: '#8A2B2B', D: '#5B1A1A', L: '#C24A4A' },
   },
   beacon: {
     grid: [
@@ -734,11 +917,7 @@ export const ICONS_16: Record<string, Sprite16> = {
       '......OOOO......',
       '................',
     ],
-    palette: {
-      O: '#0E0E10',
-      G: '#B87A00',
-      Y: '#FFAA00',
-    },
+    palette: { O: '#0E0E10', G: '#B87A00', Y: '#FFAA00' },
   },
   shard: {
     grid: [
@@ -759,12 +938,7 @@ export const ICONS_16: Record<string, Sprite16> = {
       '................',
       '................',
     ],
-    palette: {
-      O: '#0E0E10',
-      P: '#9E6CE0',
-      L: '#CCA8F5',
-      W: '#F4ECFF',
-    },
+    palette: { O: '#0E0E10', P: '#9E6CE0', L: '#CCA8F5', W: '#F4ECFF' },
   },
   book: {
     grid: [
@@ -785,12 +959,7 @@ export const ICONS_16: Record<string, Sprite16> = {
       '................',
       '................',
     ],
-    palette: {
-      O: '#0E0E10',
-      B: '#7A4326',
-      W: '#EDE4CC',
-      G: '#FFAA00',
-    },
+    palette: { O: '#0E0E10', B: '#7A4326', W: '#EDE4CC', G: '#FFAA00' },
   },
   coin: {
     grid: [
@@ -811,32 +980,6 @@ export const ICONS_16: Record<string, Sprite16> = {
       '..OOGGGGGGGGOO..',
       '....OOOOOOOO....',
     ],
-    palette: {
-      O: '#0E0E10',
-      Y: '#FFAA00',
-      L: '#FFF0A0',
-      G: '#B87A00',
-    },
-  },
-  signal5: {
-    grid: [
-      '.............GGG',
-      '.............GGG',
-      '.............GGG',
-      '..........GGGGGG',
-      '..........GG.GGG',
-      '..........GG.GGG',
-      '.......GG.GG.GGG',
-      '.......GG.GG.GGG',
-      '.......GG.GG.GGG',
-      '....GG.GG.GG.GGG',
-      '....GG.GG.GG.GGG',
-      '....GG.GG.GG.GGG',
-      '.GG.GG.GG.GG.GGG',
-      '.GG.GG.GG.GG.GGG',
-      '.GG.GG.GG.GG.GGG',
-      '................',
-    ],
-    palette: { G: '#55FF55' },
+    palette: { O: '#0E0E10', Y: '#FFAA00', L: '#FFF0A0', G: '#B87A00' },
   },
 };
