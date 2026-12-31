@@ -11,6 +11,19 @@ export interface TesmpPlayerSearchResult {
   uuid: string;
 }
 
+export interface TesmpPlayerPlaces {
+  playtime?: number;
+  kills?: number;
+  deaths?: number;
+  kdr?: number;
+  blocks_broken?: number;
+  blocks_placed?: number;
+  mobs_killed?: number;
+  money?: number;
+  shard?: number;
+  bounty?: number;
+}
+
 export interface TesmpPlayerProfile {
   name: string;
   uuid: string;
@@ -29,6 +42,13 @@ export interface TesmpPlayerProfile {
   money_minor?: number | null;
   shards?: number | null;
   bounty_minor?: number | null;
+  bounty_count?: number | null;
+  places?: TesmpPlayerPlaces;
+  ranked_totals?: Partial<Record<keyof TesmpPlayerPlaces, number>>;
+  team_member_count?: number | null;
+  active_listings_count?: number;
+  active_listings_value_minor?: number;
+  active_orders_count?: number;
 }
 
 export interface TesmpRecentPurchase {

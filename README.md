@@ -7,8 +7,8 @@
 Tüm slash komutları Minecraft'ın kendi oyun içi arayüzünü (envanter, tooltip, scoreboard) referans alan tutarlı piksel sistemiyle (`Monocraft`, 16×16 piksel ikonlar, `#1D1D21` / `#2B2B30` bevel'li paneller, `tr-TR` sayı biçimi) PNG kart olarak yanıt verir:
 
 - **Canlı Bot Durumu:** `tesmp.net/api/v1/server-status` üzerinden anlık oyuncu sayısını çekip botun durumunda (`İzliyor: 108 oyuncu • tesmp.net`) gösterir (erişim sorunu olursa `mcstatus.io` ve `mcsrvstat.us` yedeklerine düşer).
-- **`/oyuncu <isim>`:** Canlı autocomplete ile oyuncunun 2 basamaklı kaide üstünde tam vücut skini, PvP, dünya, para, shard ve aktif bounty (kelle ödülü) kartı.
-- **`/wrapped <isim>`:** Canlı autocomplete ve Discord `Başla / Önceki / Sonraki` + 5 sekme butonuyla gezilen 5 slaytlık etkileşimli **TeSMP Wrapped** (*Giriş → Unvan → Savaş → Dünya → Paylaşılabilir Özet*).
+- **`/oyuncu <isim>`:** Canlı autocomplete ile oyuncunun 2 basamaklı kaide üstünde tam vücut skini, global `#sıra` etiketli PvP & dünya istatistikleri, ayrı Ekonomi & Piyasa paneli (`Para`, `Shard`, aktif ihale/siparişler) ve aktif bounty rozeti kartı.
+- **`/wrapped <isim>`:** Canlı autocomplete ve Discord `Başla / Önceki / Sonraki` + 6 sekme butonuyla gezilen 6 slaytlık etkileşimli **TeSMP Wrapped** (*Giriş → Unvan → Savaş → Dünya → Ekonomi → Paylaşılabilir Özet*; `tesmp.me` para, shard, bounty, canlı piyasa ve global sıralama verileri dahil).
 - **`/bounty`:** Aktif kelle ödülleri (bounty) listesi, toplam ödül havuzu ve oyuncu kafaları kartı (`tesmp.me`).
 - **`/siralama <tur>`:** 11 farklı kategoride canlı liderlik sıralaması kartı (`Para`, `Shard`, `Bounty`, `Klanlar`, `Klan Parası`, `Oynama Süresi`, `Öldürme`, `Ölüm`, `Mob Öldürme`, `Kırılan Blok`, `Koyulan Blok`).
 - **`/klan <isim>`:** Klan sıralaması, toplam öldürme/para ve üye kadrosu kartı (`tesmp.me`).

@@ -13,7 +13,11 @@ import {
   getPlayerProfileUrl,
   searchTesmpPlayers,
 } from '../services/tesmp.js';
-import { fetchTesmpMePlayer } from '../services/tesmpMe.js';
+import {
+  enrichProfileWithTesmpMe,
+  fetchTesmpMeMarket,
+  fetchTesmpMePlayer,
+} from '../services/tesmpMe.js';
 
 export const oyuncuCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -54,28 +58,13 @@ export const oyuncuCommand: SlashCommand = {
     await interaction.deferReply();
 
     try {
-      const [profile, meData] = await Promise.all([
+      const [rawProfile, meData, market] = await Promise.all([
         fetchTesmpPlayerProfile(rawName),
         fetchTesmpMePlayer(rawName),
+        fetchTesmpMeMarket().catch(() => null),
       ]);
 
-      if (meData) {
-        if (
-          profile.money_minor == null &&
-          typeof meData.wealth?.money?.[0] === 'number'
-        ) {
-          profile.money_minor = meData.wealth.money[0];
-        }
-        if (
-          profile.shards == null &&
-          typeof meData.wealth?.shard?.[0] === 'number'
-        ) {
-          profile.shards = meData.wealth.shard[0];
-        }
-        if (typeof meData.bounty?.amount === 'number' && meData.bounty.amount > 0) {
-          profile.bounty_minor = meData.bounty.amount;
-        }
-      }
+      const profile = enrichProfileWithTesmpMe(rawProfile, meData, market);
 
       const imageBuffer = await renderPlayerCard(profile);
 

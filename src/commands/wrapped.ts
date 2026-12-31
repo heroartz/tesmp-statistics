@@ -15,6 +15,11 @@ import {
   searchTesmpPlayers,
 } from '../services/tesmp.js';
 import {
+  enrichProfileWithTesmpMe,
+  fetchTesmpMeMarket,
+  fetchTesmpMePlayer,
+} from '../services/tesmpMe.js';
+import {
   WRAPPED_SLIDE_COUNT,
   WRAPPED_SLIDE_LABELS,
   renderWrappedSlides,
@@ -26,19 +31,29 @@ const LAST_SLIDE_INDEX = (WRAPPED_SLIDE_COUNT - 1) as WrappedSlideIndex;
 
 function buildWrappedComponents(
   currentSlide: WrappedSlideIndex,
-  profileUrl: string,
+  playerName: string,
   disabled = false
 ): ActionRowBuilder<ButtonBuilder>[] {
-  const tabRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    WRAPPED_SLIDE_LABELS.map((label, idx) =>
-      new ButtonBuilder()
-        .setCustomId(`wrapped_tab_${idx}`)
-        .setLabel(`${idx + 1}. ${label}`)
-        .setStyle(
-          idx === currentSlide ? ButtonStyle.Primary : ButtonStyle.Secondary
-        )
-        .setDisabled(disabled || idx === currentSlide)
-    )
+  const makeTabButton = (idx: number): ButtonBuilder =>
+    new ButtonBuilder()
+      .setCustomId(`wrapped_tab_${idx}`)
+      .setLabel(`${idx + 1}. ${WRAPPED_SLIDE_LABELS[idx]}`)
+      .setStyle(
+        idx === currentSlide ? ButtonStyle.Primary : ButtonStyle.Secondary
+      )
+      .setDisabled(disabled || idx === currentSlide);
+
+  // 2 balanced rows of 3 tab buttons (1-3 and 4-6)
+  const tabRow1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    makeTabButton(0),
+    makeTabButton(1),
+    makeTabButton(2)
+  );
+
+  const tabRow2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    makeTabButton(3),
+    makeTabButton(4),
+    makeTabButton(5)
   );
 
   const navRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -55,19 +70,23 @@ function buildWrappedComponents(
       )
       .setDisabled(disabled || currentSlide === LAST_SLIDE_INDEX),
     new ButtonBuilder()
-      .setLabel('Profili Sitede Aç')
+      .setLabel('tesmp.net')
       .setStyle(ButtonStyle.Link)
-      .setURL(profileUrl)
+      .setURL(getPlayerProfileUrl(playerName)),
+    new ButtonBuilder()
+      .setLabel('tesmp.me')
+      .setStyle(ButtonStyle.Link)
+      .setURL(`https://tesmp.me/oyuncu/${encodeURIComponent(playerName)}`)
   );
 
-  return [tabRow, navRow];
+  return [tabRow1, tabRow2, navRow];
 }
 
 export const wrappedCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('wrapped')
     .setDescription(
-      'Bir TeSMP oyuncusu için 5 slaytlık etkileşimli TeSMP Wrapped kartı oluşturur.'
+      'Bir TeSMP oyuncusu için 6 slaytlık etkileşimli TeSMP Wrapped kartı oluşturur.'
     )
     .addStringOption((option) =>
       option
@@ -102,9 +121,14 @@ export const wrappedCommand: SlashCommand = {
     await interaction.deferReply();
 
     try {
-      const profile = await fetchTesmpPlayerProfile(rawName);
+      const [rawProfile, meData, market] = await Promise.all([
+        fetchTesmpPlayerProfile(rawName),
+        fetchTesmpMePlayer(rawName),
+        fetchTesmpMeMarket().catch(() => null),
+      ]);
+
+      const profile = enrichProfileWithTesmpMe(rawProfile, meData, market);
       const slides = await renderWrappedSlides(profile);
-      const profileUrl = getPlayerProfileUrl(profile.name);
       const safeName = profile.name.replace(/[^a-zA-Z0-9_-]/g, '_');
 
       let currentSlide: WrappedSlideIndex = 0;
@@ -116,7 +140,7 @@ export const wrappedCommand: SlashCommand = {
 
       const message = await interaction.editReply({
         files: [makeAttachment(currentSlide)],
-        components: buildWrappedComponents(currentSlide, profileUrl),
+        components: buildWrappedComponents(currentSlide, profile.name),
       });
 
       const collector = message.createMessageComponentCollector({
@@ -151,14 +175,14 @@ export const wrappedCommand: SlashCommand = {
 
         await buttonInteraction.update({
           files: [makeAttachment(currentSlide)],
-          components: buildWrappedComponents(currentSlide, profileUrl),
+          components: buildWrappedComponents(currentSlide, profile.name),
         });
       });
 
       collector.on('end', async () => {
         try {
           await interaction.editReply({
-            components: buildWrappedComponents(currentSlide, profileUrl, true),
+            components: buildWrappedComponents(currentSlide, profile.name, true),
           });
         } catch {
           // Message may have been deleted or interaction token expired.

@@ -1,3 +1,5 @@
+import type { TesmpPlayerPlaces, TesmpPlayerProfile } from './tesmp.js';
+
 export type LeaderboardId =
   | 'money'
   | 'shard'
@@ -74,6 +76,11 @@ export interface TesmpMePlayerEnrichment {
     places?: Record<string, number>;
     ranked?: Record<string, number>;
   };
+  team?: {
+    name: string;
+    members?: TesmpMeTeamMember[];
+  } | null;
+  places?: Record<string, number>;
   wealth?: {
     money?: [number, number]; // [minorUnits, rankPlace]
     shard?: [number, number]; // [shards, rankPlace]
@@ -427,6 +434,100 @@ export async function fetchTesmpMePlayer(
   } catch {
     return null;
   }
+}
+
+/**
+ * Merges live tesmp.me wealth, bounty, global leaderboard places, team member count,
+ * and optional live auction/order activity into a TesmpPlayerProfile.
+ */
+export function enrichProfileWithTesmpMe(
+  profile: TesmpPlayerProfile,
+  meData: TesmpMePlayerEnrichment | null,
+  market?: TesmpMeMarketSnapshot | null
+): TesmpPlayerProfile {
+  const enriched: TesmpPlayerProfile = {
+    ...profile,
+    places: { ...(profile.places ?? {}) },
+    ranked_totals: { ...(profile.ranked_totals ?? {}) },
+  };
+
+  if (meData) {
+    if (
+      enriched.money_minor == null &&
+      typeof meData.wealth?.money?.[0] === 'number'
+    ) {
+      enriched.money_minor = meData.wealth.money[0];
+    }
+    if (
+      enriched.shards == null &&
+      typeof meData.wealth?.shard?.[0] === 'number'
+    ) {
+      enriched.shards = meData.wealth.shard[0];
+    }
+    if (typeof meData.bounty?.amount === 'number' && meData.bounty.amount > 0) {
+      enriched.bounty_minor = meData.bounty.amount;
+      enriched.bounty_count = meData.bounty.count;
+    }
+
+    if (meData.team?.members && meData.team.members.length > 0) {
+      enriched.team_member_count = meData.team.members.length;
+    }
+
+    const gp = meData.profile?.places ?? {};
+    const mp = meData.places ?? {};
+    const gr = meData.profile?.ranked ?? {};
+
+    const places: TesmpPlayerPlaces = { ...(enriched.places ?? {}) };
+    const rankedTotals: Partial<Record<keyof TesmpPlayerPlaces, number>> = {
+      ...(enriched.ranked_totals ?? {}),
+    };
+
+    const pickPositive = (a?: number, b?: number): number | undefined => {
+      if (typeof a === 'number' && a > 0) return a;
+      if (typeof b === 'number' && b > 0) return b;
+      return undefined;
+    };
+
+    places.playtime = pickPositive(gp['playtime'], mp['playtime_seconds']);
+    places.kills = pickPositive(gp['kills'], mp['kills']);
+    places.deaths = pickPositive(gp['deaths'], mp['deaths']);
+    places.kdr = pickPositive(gp['kdr'], mp['kdr']);
+    places.blocks_broken = pickPositive(gp['blocks-broken'], mp['blocks_broken']);
+    places.blocks_placed = pickPositive(gp['blocks-placed'], mp['blocks_placed']);
+    places.mobs_killed = pickPositive(gp['mobs-killed'], mp['mobs_killed']);
+    places.money = pickPositive(meData.wealth?.money?.[1]);
+    places.shard = pickPositive(meData.wealth?.shard?.[1]);
+    places.bounty = pickPositive(mp['bounty']);
+
+    rankedTotals.playtime = pickPositive(gr['playtime']);
+    rankedTotals.kills = pickPositive(gr['kills']);
+    rankedTotals.deaths = pickPositive(gr['deaths']);
+    rankedTotals.kdr = pickPositive(gr['kdr']);
+    rankedTotals.blocks_broken = pickPositive(gr['blocks-broken']);
+    rankedTotals.blocks_placed = pickPositive(gr['blocks-placed']);
+    rankedTotals.mobs_killed = pickPositive(gr['mobs-killed']);
+
+    enriched.places = places;
+    enriched.ranked_totals = rankedTotals;
+  }
+
+  if (market) {
+    const lower = enriched.name.toLowerCase();
+    const myListings = market.listings.filter(
+      (l) => l.seller.toLowerCase() === lower
+    );
+    const myOrders = market.orders.filter(
+      (o) => o.buyer.toLowerCase() === lower
+    );
+    enriched.active_listings_count = myListings.length;
+    enriched.active_listings_value_minor = myListings.reduce(
+      (acc, l) => acc + l.price,
+      0
+    );
+    enriched.active_orders_count = myOrders.length;
+  }
+
+  return enriched;
 }
 
 export async function searchTesmpMeItems(

@@ -27,16 +27,99 @@ import {
   getPlayerHeadUrl,
   type TesmpPlayerProfile,
 } from './tesmp.js';
+import { formatCompactMinorMoney } from './tesmpMe.js';
+
+function formatRankTag(place?: number): string | null {
+  if (typeof place !== 'number' || place <= 0) return null;
+  return `#${formatInt(place)}`;
+}
+
+function rankTagColor(place?: number): string {
+  return place === 1 ? MC.gold : MC.textSecondary;
+}
+
+interface GridStatCell {
+  icon: Sprite16;
+  label: string;
+  value: string;
+  rankPlace?: number;
+  valueColor?: string;
+}
+
+function drawGridStatCell(
+  ctx: ReturnType<typeof createMcCanvas>['ctx'],
+  cell: GridStatCell,
+  x: number,
+  y: number,
+  colW: number,
+  rowH: number,
+  slotSize: number
+): void {
+  const slotY = y + Math.floor((rowH - slotSize) / 2);
+  drawSlotWithIcon(ctx, cell.icon, x, slotY, slotSize, 3);
+
+  const textX = x + slotSize + 16;
+  const textMaxW = colW - slotSize - 16;
+
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  ctx.textBaseline = 'top';
+
+  const rankTag = formatRankTag(cell.rankPlace);
+  let labelMaxW = textMaxW;
+
+  if (rankTag) {
+    setMcFont(ctx, FONT_SIZE.label, cell.rankPlace === 1 ? 700 : 400);
+    const rankW = Math.ceil(ctx.measureText(rankTag).width);
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    const labelW = Math.ceil(ctx.measureText(cell.label).width);
+
+    if (labelW + rankW + 10 <= textMaxW) {
+      setMcFont(ctx, FONT_SIZE.label, cell.rankPlace === 1 ? 700 : 400);
+      drawMcText(
+        ctx,
+        rankTag,
+        textX + textMaxW,
+        slotY + 4,
+        rankTagColor(cell.rankPlace),
+        'right',
+        2
+      );
+      labelMaxW = textMaxW - rankW - 10;
+    }
+  }
+
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  drawMcText(
+    ctx,
+    truncateText(ctx, cell.label, labelMaxW),
+    textX,
+    slotY + 4,
+    MC.textSecondary,
+    'left',
+    2
+  );
+
+  setMcFont(ctx, FONT_SIZE.value, 700);
+  let valStr = cell.value;
+  if (ctx.measureText(valStr).width > textMaxW) {
+    setMcFont(ctx, px(6), 700); // 24 px fallback for extreme lengths
+    valStr = truncateText(ctx, valStr, textMaxW);
+  }
+  drawMcText(ctx, valStr, textX, slotY + 32, cell.valueColor ?? MC.text, 'left', 3);
+}
 
 export async function renderPlayerCard(
   profile: TesmpPlayerProfile
 ): Promise<Buffer> {
   const hasMoney = profile.money_minor != null;
   const hasShards = profile.shards != null;
-  const hasBalanceRow = hasMoney || hasShards;
+  const listingsCount = profile.active_listings_count ?? 0;
+  const ordersCount = profile.active_orders_count ?? 0;
+  const hasMarketActivity = listingsCount > 0 || ordersCount > 0;
+  const hasEconomyPanel = hasMoney || hasShards || hasMarketActivity;
 
   const WIDTH = CARD_WIDTH; // 1080 px
-  const gap = px(6); // 24 px equal outer margin & panel gap everywhere!
+  const gap = px(6); // 24 px equal outer margin & panel gap everywhere
 
   const leftW = px(76); // 304 px
   const rightX = gap + leftW + gap; // 352 px
@@ -44,23 +127,62 @@ export async function renderPlayerCard(
 
   // Header block on right top: Name (44px) + 12px + Rank badge (36px) = 92px
   const headerY = gap;
-  const badgeY = headerY + FONT_SIZE.hero + 12; // +56 px
-  const headerBottom = badgeY + 36; // +92 px
+  const badgeY = headerY + FONT_SIZE.hero + 12;
+  const headerBottom = badgeY + 36;
 
   // Panel 1 (PvP): 3 equal columns (Öldürme, Ölüm, KDR) with BIGGEST numbers (44px)
   const pvpY = headerBottom + gap;
   const pvpH = px(40); // 160 px
 
-  // Panel 2 (Dünya): 2x2 grid (Oyun süresi, Mob öldürme, Kırılan blok, Koyulan blok)
+  // Panel 2 (Dünya): 2x2 grid
   const worldY = pvpY + pvpH + gap;
-  const worldRows = hasBalanceRow ? 3 : 2;
-  const worldRowH = px(22); // 88 px
-  const worldRowGap = px(5); // 20 px
-  const worldPadY = px(6); // 24 px
-  const worldH =
-    worldPadY * 2 + worldRows * worldRowH + (worldRows - 1) * worldRowGap;
+  const gridRowH = px(20); // 80 px
+  const gridRowGap = px(5); // 20 px
+  const gridPadY = px(6); // 24 px
+  const worldH = gridPadY * 2 + gridRowH * 2 + gridRowGap; // 228 px
 
-  const panelsBottom = worldY + worldH;
+  // Panel 3 (Ekonomi & Piyasa): dedicated panel from tesmp.me
+  const ecoCells: GridStatCell[] = [];
+  if (hasMoney) {
+    ecoCells.push({
+      icon: ICONS_16.coin,
+      label: 'Para',
+      value: formatMoney(profile.money_minor ?? 0),
+      rankPlace: profile.places?.money,
+    });
+  }
+  if (hasShards) {
+    ecoCells.push({
+      icon: ICONS_16.shard,
+      label: 'Shard',
+      value: formatInt(profile.shards ?? 0),
+      rankPlace: profile.places?.shard,
+    });
+  }
+  if (hasMarketActivity) {
+    const listingsVal =
+      listingsCount > 0 && (profile.active_listings_value_minor ?? 0) > 0
+        ? `${formatInt(listingsCount)} (${formatCompactMinorMoney(profile.active_listings_value_minor ?? 0)})`
+        : `${formatInt(listingsCount)} ilan`;
+    ecoCells.push({
+      icon: ICONS_16.emerald,
+      label: 'Aktif ihale',
+      value: listingsVal,
+    });
+    ecoCells.push({
+      icon: ICONS_16.book,
+      label: 'Açık sipariş',
+      value: `${formatInt(ordersCount)} sipariş`,
+    });
+  }
+
+  const ecoRows = hasEconomyPanel ? Math.ceil(ecoCells.length / 2) : 0;
+  const ecoY = worldY + worldH + gap;
+  const ecoH = hasEconomyPanel
+    ? gridPadY * 2 + ecoRows * gridRowH + (ecoRows - 1) * gridRowGap
+    : 0;
+
+  const panelsBottom = hasEconomyPanel ? ecoY + ecoH : worldY + worldH;
   const footerY = panelsBottom + gap;
   const HEIGHT = footerY + FONT_SIZE.label + gap;
 
@@ -70,7 +192,7 @@ export async function renderPlayerCard(
   drawBackground(ctx, WIDTH, HEIGHT);
 
   // ==========================================================================
-  // 1. Left Skin Panel (Character + 2-step sharp pixel podium vertically centered + status below)
+  // 1. Left Skin Panel (Character + 2-step sharp pixel podium + status below)
   // ==========================================================================
   const skinPanelH = panelsBottom - gap;
   drawBevelPanel(ctx, gap, gap, leftW, skinPanelH);
@@ -79,19 +201,17 @@ export async function renderPlayerCard(
   const statusBadgeH = 36;
   const statusBadgeY = gap + skinPanelH - px(6) - statusBadgeH;
 
-  // Center character + 2-step pixel podium vertically in the space above the status badge
   const availableTop = gap + px(5);
   const availableBottom = statusBadgeY - px(4);
   const availableH = availableBottom - availableTop;
 
   const podiumScale = 0.92;
-  const podiumBottomOffset = Math.round(116 * podiumScale); // bottom tip of lower slab below topCy
-  const skinH = Math.min(344, availableH - podiumBottomOffset - 8);
+  const podiumBottomOffset = Math.round(116 * podiumScale);
+  const skinH = Math.min(352, availableH - podiumBottomOffset - 8);
   const totalAssemblyH = skinH - 14 + podiumBottomOffset;
   const assemblyTopY = availableTop + Math.floor((availableH - totalAssemblyH) / 2);
   const podiumTopCy = assemblyTopY + skinH - 14;
 
-  // Sharp 2-step pixel-block podium (NO soft shadow!)
   drawTwoStepPixelPodium(ctx, stageCx, podiumTopCy, podiumScale);
 
   if (skinImage) {
@@ -103,7 +223,6 @@ export async function renderPlayerCard(
     ctx.drawImage(skinImage, skinX, skinY, drawW, skinH);
   }
 
-  // Status badge centered below podium
   const statusText = profile.online ? 'Çevrimiçi' : 'Çevrimdışı';
   setMcFont(ctx, FONT_SIZE.label, 700);
   const estStatusW = Math.ceil(ctx.measureText(statusText).width) + 40;
@@ -122,7 +241,7 @@ export async function renderPlayerCard(
   );
 
   // ==========================================================================
-  // 2. Right Top Header: Big Username + tesmp.net (gold) + Rank (gold) & Clan
+  // 2. Right Top Header: Big Username + tesmp.net + Rank + Clan + Bounty badge
   // ==========================================================================
   const brand = 'tesmp.net';
   setMcFont(ctx, FONT_SIZE.label, 700);
@@ -141,7 +260,6 @@ export async function renderPlayerCard(
     4
   );
 
-  // Rank badge immediately underneath username (gold ONLY on logo & rank)
   let tagX = rightX;
   const rankLabel = profile.rank ? profile.rank : 'Oyuncu';
   const hasRank = Boolean(profile.rank);
@@ -153,10 +271,10 @@ export async function renderPlayerCard(
       height: 36,
     }) + 16;
 
-  // Optional active bounty badge (semantic red) right-aligned on badge row
   let badgeRowRightLimit = rightX + rightW;
   if (profile.bounty_minor != null && profile.bounty_minor > 0) {
-    const bountyLabel = `Ödül: ${formatMoney(profile.bounty_minor)}`;
+    const bountyRank = profile.places?.bounty === 1 ? ' #1' : '';
+    const bountyLabel = `Ödül: ${formatMoney(profile.bounty_minor)}${bountyRank}`;
     setMcFont(ctx, FONT_SIZE.label, 700);
     const estBountyW = Math.ceil(ctx.measureText(bountyLabel).width) + 24;
     const bountyX = rightX + rightW - estBountyW;
@@ -172,9 +290,13 @@ export async function renderPlayerCard(
   if (profile.team && badgeRowRightLimit > tagX + 40) {
     setMcFont(ctx, FONT_SIZE.label, 400);
     ctx.textBaseline = 'middle';
+    const clanLabel =
+      profile.team_member_count && profile.team_member_count > 1
+        ? `Klan: ${profile.team} (${formatInt(profile.team_member_count)})`
+        : `Klan: ${profile.team}`;
     drawMcText(
       ctx,
-      truncateText(ctx, `Klan: ${profile.team}`, badgeRowRightLimit - tagX),
+      truncateText(ctx, clanLabel, badgeRowRightLimit - tagX),
       tagX,
       badgeY + 19,
       MC.textSecondary,
@@ -190,8 +312,7 @@ export async function renderPlayerCard(
 
   const pvpPadX = px(6); // 24 px
   const pvpColW = Math.floor((rightW - pvpPadX * 2) / 3);
-  const computedKdr =
-    profile.deaths === 0 ? profile.kills : profile.kdr;
+  const computedKdr = profile.deaths === 0 ? profile.kills : profile.kdr;
   const kdrColor = computedKdr >= 1 ? MC.green : MC.red;
 
   const pvpStats: Array<{
@@ -199,12 +320,14 @@ export async function renderPlayerCard(
     label: string;
     value: string;
     color: string;
+    rankPlace?: number;
   }> = [
     {
       icon: ICONS_16.sword,
       label: 'Öldürme',
       value: formatInt(profile.kills),
       color: MC.text,
+      rankPlace: profile.places?.kills,
     },
     {
       icon: ICONS_16.skull,
@@ -217,129 +340,130 @@ export async function renderPlayerCard(
       label: 'KDR',
       value: formatDecimal(computedKdr, 2),
       color: kdrColor,
+      rankPlace: profile.places?.kdr,
     },
   ];
 
-  const pvpSlotSize = px(12); // 48 px (4px bevel + 4px pad + 32px icon + 4px pad + 4px bevel)
+  const pvpSlotSize = px(12); // 48 px
   pvpStats.forEach((stat, idx) => {
     const cx = rightX + pvpPadX + idx * pvpColW;
     const colMaxW = pvpColW - 12;
+    const slotTop = pvpY + px(6);
 
-    // Recessed inventory slot + 16x16 icon (2x = 32px)
-    drawSlotWithIcon(ctx, stat.icon, cx, pvpY + px(6), pvpSlotSize, 2);
+    drawSlotWithIcon(ctx, stat.icon, cx, slotTop, pvpSlotSize, 2);
 
-    // Label right next to inventory slot
-    setMcFont(ctx, FONT_SIZE.label, 400);
-    ctx.textBaseline = 'middle';
-    drawMcText(
-      ctx,
-      stat.label,
-      cx + pvpSlotSize + 12,
-      pvpY + px(6) + Math.floor(pvpSlotSize / 2) + 1,
-      MC.textSecondary,
-      'left',
-      2
-    );
+    const rankTag = formatRankTag(stat.rankPlace);
+    const labelX = cx + pvpSlotSize + 12;
+    const labelMaxW = colMaxW - pvpSlotSize - 12;
 
-    // Biggest number underneath (44 px bold, auto-steps to 36 px only for extreme 9+ digit values)
+    if (rankTag) {
+      setMcFont(ctx, FONT_SIZE.label, 400);
+      ctx.textBaseline = 'top';
+      drawMcText(
+        ctx,
+        truncateText(ctx, stat.label, labelMaxW),
+        labelX,
+        slotTop + 2,
+        MC.textSecondary,
+        'left',
+        2
+      );
+      setMcFont(ctx, FONT_SIZE.label, stat.rankPlace === 1 ? 700 : 400);
+      drawMcText(
+        ctx,
+        truncateText(ctx, rankTag, labelMaxW),
+        labelX,
+        slotTop + 26,
+        rankTagColor(stat.rankPlace),
+        'left',
+        2
+      );
+    } else {
+      setMcFont(ctx, FONT_SIZE.label, 400);
+      ctx.textBaseline = 'middle';
+      drawMcText(
+        ctx,
+        truncateText(ctx, stat.label, labelMaxW),
+        labelX,
+        slotTop + Math.floor(pvpSlotSize / 2) + 1,
+        MC.textSecondary,
+        'left',
+        2
+      );
+    }
+
     setMcFont(ctx, FONT_SIZE.hero, 700);
     ctx.textBaseline = 'top';
     let valText = stat.value;
     if (ctx.measureText(valText).width > colMaxW) {
-      setMcFont(ctx, px(8), 700); // 32 px fallback for huge numbers like 12.345,00
+      setMcFont(ctx, px(8), 700);
       valText = truncateText(ctx, valText, colMaxW);
     }
-    drawMcText(ctx, valText, cx, pvpY + px(6) + pvpSlotSize + 16, stat.color, 'left', 4);
+    drawMcText(ctx, valText, cx, slotTop + pvpSlotSize + 16, stat.color, 'left', 4);
   });
 
   // ==========================================================================
-  // 4. Panel 2 (Dünya): 2x2 grid with recessed inventory slots
+  // 4. Panel 2 (Dünya): 2x2 grid with recessed inventory slots + global ranks
   // ==========================================================================
   drawBevelPanel(ctx, rightX, worldY, rightW, worldH);
 
-  const worldPadX = px(6); // 24 px
-  const worldColGap = px(5); // 20 px
-  const worldColW = Math.floor((rightW - worldPadX * 2 - worldColGap) / 2);
-  const worldSlotSize = px(16); // 64 px (4px bevel + 4px pad + 48px 3x icon + 4px pad + 4px bevel)
+  const gridPadX = px(6); // 24 px
+  const gridColGap = px(5); // 20 px
+  const gridColW = Math.floor((rightW - gridPadX * 2 - gridColGap) / 2);
+  const worldSlotSize = px(16); // 64 px
 
-  const worldStats: Array<{
-    icon: Sprite16;
-    label: string;
-    value: string;
-  }> = [
+  const worldStats: GridStatCell[] = [
     {
       icon: ICONS_16.clock,
       label: 'Oyun süresi',
       value: formatPlaytime(profile.playtime_seconds),
+      rankPlace: profile.places?.playtime,
     },
     {
       icon: ICONS_16.creeper,
       label: 'Mob öldürme',
       value: formatInt(profile.mobs_killed),
+      rankPlace: profile.places?.mobs_killed,
     },
     {
       icon: ICONS_16.pickaxe,
       label: 'Kırılan blok',
       value: formatInt(profile.blocks_broken),
+      rankPlace: profile.places?.blocks_broken,
     },
     {
       icon: ICONS_16.grass,
       label: 'Koyulan blok',
       value: formatInt(profile.blocks_placed),
+      rankPlace: profile.places?.blocks_placed,
     },
   ];
-
-  if (hasMoney) {
-    worldStats.push({
-      icon: ICONS_16.coin,
-      label: 'Para',
-      value: formatMoney(profile.money_minor ?? 0),
-    });
-  }
-  if (hasShards) {
-    worldStats.push({
-      icon: ICONS_16.shard,
-      label: 'Shard',
-      value: formatInt(profile.shards ?? 0),
-    });
-  }
 
   worldStats.forEach((stat, idx) => {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
-    const sx = rightX + worldPadX + col * (worldColW + worldColGap);
-    const sy = worldY + worldPadY + row * (worldRowH + worldRowGap);
-
-    // Recessed inventory slot with 3x (48x48) 16x16 pixel icon
-    const slotY = sy + Math.floor((worldRowH - worldSlotSize) / 2);
-    drawSlotWithIcon(ctx, stat.icon, sx, slotY, worldSlotSize, 3);
-
-    const textX = sx + worldSlotSize + 16;
-    const textMaxW = worldColW - worldSlotSize - 16;
-
-    setMcFont(ctx, FONT_SIZE.label, 400);
-    ctx.textBaseline = 'top';
-    drawMcText(
-      ctx,
-      truncateText(ctx, stat.label, textMaxW),
-      textX,
-      slotY + 4,
-      MC.textSecondary,
-      'left',
-      2
-    );
-
-    setMcFont(ctx, FONT_SIZE.value, 700);
-    let valStr = stat.value;
-    if (ctx.measureText(valStr).width > textMaxW) {
-      setMcFont(ctx, px(6), 700); // 24 px fallback for extreme 13+ char durations
-      valStr = truncateText(ctx, valStr, textMaxW);
-    }
-    drawMcText(ctx, valStr, textX, slotY + 32, MC.text, 'left', 3);
+    const sx = rightX + gridPadX + col * (gridColW + gridColGap);
+    const sy = worldY + gridPadY + row * (gridRowH + gridRowGap);
+    drawGridStatCell(ctx, stat, sx, sy, gridColW, gridRowH, worldSlotSize);
   });
 
   // ==========================================================================
-  // 5. Bottom Row: İlk giriş (+ Son görülme ONLY when offline; NO UUID!)
+  // 5. Panel 3 (Ekonomi & Piyasa): dedicated tesmp.me panel
+  // ==========================================================================
+  if (hasEconomyPanel) {
+    drawBevelPanel(ctx, rightX, ecoY, rightW, ecoH);
+
+    ecoCells.forEach((stat, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const sx = rightX + gridPadX + col * (gridColW + gridColGap);
+      const sy = ecoY + gridPadY + row * (gridRowH + gridRowGap);
+      drawGridStatCell(ctx, stat, sx, sy, gridColW, gridRowH, worldSlotSize);
+    });
+  }
+
+  // ==========================================================================
+  // 6. Bottom Row: İlk giriş (+ Son görülme ONLY when offline; NO UUID!)
   // ==========================================================================
   setMcFont(ctx, FONT_SIZE.label, 400);
   ctx.textBaseline = 'top';
