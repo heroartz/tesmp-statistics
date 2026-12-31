@@ -153,12 +153,28 @@ export async function renderPlayerCard(
       height: 36,
     }) + 16;
 
-  if (profile.team) {
+  // Optional active bounty badge (semantic red) right-aligned on badge row
+  let badgeRowRightLimit = rightX + rightW;
+  if (profile.bounty_minor != null && profile.bounty_minor > 0) {
+    const bountyLabel = `Ödül: ${formatMoney(profile.bounty_minor)}`;
+    setMcFont(ctx, FONT_SIZE.label, 700);
+    const estBountyW = Math.ceil(ctx.measureText(bountyLabel).width) + 24;
+    const bountyX = rightX + rightW - estBountyW;
+    drawMcBadge(ctx, bountyX, badgeY, bountyLabel, {
+      fill: MC.redBg,
+      border: MC.red,
+      textColor: MC.red,
+      height: 36,
+    });
+    badgeRowRightLimit = bountyX - 16;
+  }
+
+  if (profile.team && badgeRowRightLimit > tagX + 40) {
     setMcFont(ctx, FONT_SIZE.label, 400);
     ctx.textBaseline = 'middle';
     drawMcText(
       ctx,
-      truncateText(ctx, `Klan: ${profile.team}`, rightX + rightW - tagX),
+      truncateText(ctx, `Klan: ${profile.team}`, badgeRowRightLimit - tagX),
       tagX,
       badgeY + 19,
       MC.textSecondary,

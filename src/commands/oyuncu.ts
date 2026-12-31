@@ -13,6 +13,7 @@ import {
   getPlayerProfileUrl,
   searchTesmpPlayers,
 } from '../services/tesmp.js';
+import { fetchTesmpMePlayer } from '../services/tesmpMe.js';
 
 export const oyuncuCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -53,7 +54,29 @@ export const oyuncuCommand: SlashCommand = {
     await interaction.deferReply();
 
     try {
-      const profile = await fetchTesmpPlayerProfile(rawName);
+      const [profile, meData] = await Promise.all([
+        fetchTesmpPlayerProfile(rawName),
+        fetchTesmpMePlayer(rawName),
+      ]);
+
+      if (meData) {
+        if (
+          profile.money_minor == null &&
+          typeof meData.wealth?.money?.[0] === 'number'
+        ) {
+          profile.money_minor = meData.wealth.money[0];
+        }
+        if (
+          profile.shards == null &&
+          typeof meData.wealth?.shard?.[0] === 'number'
+        ) {
+          profile.shards = meData.wealth.shard[0];
+        }
+        if (typeof meData.bounty?.amount === 'number' && meData.bounty.amount > 0) {
+          profile.bounty_minor = meData.bounty.amount;
+        }
+      }
+
       const imageBuffer = await renderPlayerCard(profile);
 
       const safeFileName = `${profile.name.replace(/[^a-zA-Z0-9_-]/g, '_')}_stats.png`;
@@ -63,9 +86,13 @@ export const oyuncuCommand: SlashCommand = {
 
       const actionRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
-          .setLabel('Profili Sitede Aç')
+          .setLabel('tesmp.net Profili')
           .setStyle(ButtonStyle.Link)
-          .setURL(getPlayerProfileUrl(profile.name))
+          .setURL(getPlayerProfileUrl(profile.name)),
+        new ButtonBuilder()
+          .setLabel('tesmp.me Profili')
+          .setStyle(ButtonStyle.Link)
+          .setURL(`https://tesmp.me/oyuncu/${encodeURIComponent(profile.name)}`)
       );
 
       await interaction.editReply({

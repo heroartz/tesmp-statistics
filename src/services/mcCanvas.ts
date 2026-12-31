@@ -450,7 +450,15 @@ export function formatRelativeTr(input: string | number): string {
 }
 
 export function formatMoney(moneyMinor: number): string {
-  return `${formatDecimal(moneyMinor / 100, 2)}$`;
+  const dollars = moneyMinor / 100;
+  if (Math.abs(dollars) >= 1_000) {
+    return `${Math.round(dollars).toLocaleString('tr-TR')}$`;
+  }
+  const hasFraction = Math.abs(dollars - Math.round(dollars)) > 0.001;
+  return `${dollars.toLocaleString('tr-TR', {
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: 2,
+  })}$`;
 }
 
 export function formatTry(amount: number): string {

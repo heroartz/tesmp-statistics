@@ -28,6 +28,7 @@ export interface TesmpPlayerProfile {
   mobs_killed: number;
   money_minor?: number | null;
   shards?: number | null;
+  bounty_minor?: number | null;
 }
 
 export interface TesmpRecentPurchase {

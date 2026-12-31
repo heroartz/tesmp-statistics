@@ -7,8 +7,15 @@
 Tüm slash komutları Minecraft'ın kendi oyun içi arayüzünü (envanter, tooltip, scoreboard) referans alan tutarlı piksel sistemiyle (`Monocraft`, 16×16 piksel ikonlar, `#1D1D21` / `#2B2B30` bevel'li paneller, `tr-TR` sayı biçimi) PNG kart olarak yanıt verir:
 
 - **Canlı Bot Durumu:** `tesmp.net/api/v1/server-status` üzerinden anlık oyuncu sayısını çekip botun durumunda (`İzliyor: 108 oyuncu • tesmp.net`) gösterir (erişim sorunu olursa `mcstatus.io` ve `mcsrvstat.us` yedeklerine düşer).
-- **`/oyuncu <isim>`:** Canlı autocomplete ile oyuncunun 2 basamaklı kaide üstünde tam vücut skini, PvP ve dünya istatistikleri kartı.
+- **`/oyuncu <isim>`:** Canlı autocomplete ile oyuncunun 2 basamaklı kaide üstünde tam vücut skini, PvP, dünya, para, shard ve aktif bounty (kelle ödülü) kartı.
 - **`/wrapped <isim>`:** Canlı autocomplete ve Discord `Başla / Önceki / Sonraki` + 5 sekme butonuyla gezilen 5 slaytlık etkileşimli **TeSMP Wrapped** (*Giriş → Unvan → Savaş → Dünya → Paylaşılabilir Özet*).
+- **`/bounty`:** Aktif kelle ödülleri (bounty) listesi, toplam ödül havuzu ve oyuncu kafaları kartı (`tesmp.me`).
+- **`/siralama <tur>`:** 11 farklı kategoride canlı liderlik sıralaması kartı (`Para`, `Shard`, `Bounty`, `Klanlar`, `Klan Parası`, `Oynama Süresi`, `Öldürme`, `Ölüm`, `Mob Öldürme`, `Kırılan Blok`, `Koyulan Blok`).
+- **`/klan <isim>`:** Klan sıralaması, toplam öldürme/para ve üye kadrosu kartı (`tesmp.me`).
+- **`/ekonomi`:** Sunucudaki toplam para & shard arzı, 24 saatlik ticaret hacmi ve en popüler eşyalar kartı (`tesmp.me`).
+- **`/ihale [ara] [sirala]`:** Canlı açık artırma / auction house ilanları kartı (eşya veya satıcı arama ve fiyat sıralama destekli).
+- **`/siparisler [ara] [sirala]`:** Canlı açık alım siparişleri (orders) kartı.
+- **`/fiyat <esya>`:** 1.638 Türkçe Minecraft eşyası arasında canlı autocomplete ile `/sell` değeri, aktif ihale taban/medyan/tavan fiyatı, en yüksek alım siparişi ve son satış geçmişi kartı.
 - **`/skin <isim> [gorunum]`:** Canlı autocomplete ile oyuncunun tam vücut veya kafa görseli kartı.
 - **`/sunucu`:** Canlı toplam oyuncu sayısı, alt sunucu dağılımı (`Lobi`, `Nether`, `Overworld 1-4`), Java sürümü ve Discord topluluk kartı.
 - **`/satinalimlar [tur] [adet]`:** Oyuncu 3D kafa ikonlarıyla mağazadaki son satın alımlar kartı (`Rütbe`, `Kasa Anahtarı`, `Shard` filtreli).
@@ -19,7 +26,9 @@ Tüm slash komutları Minecraft'ın kendi oyun içi arayüzünü (envanter, tool
 - **`/oyunkomutlari [kategori] [ara]`:** Tüm oyun içi komutlar genel bakış, kategori detay ve arama kartı.
 - **`/ping`:** Klasik 5 çubuklu Minecraft sinyal göstergeli gecikme kartı.
 
-## Kullanılan `tesmp.net` Public Uç Noktaları
+## Kullanılan Public Uç Noktaları
+
+### `tesmp.net`
 
 | Uç Nokta | Açıklama |
 | --- | --- |
@@ -33,6 +42,19 @@ Tüm slash komutları Minecraft'ın kendi oyun içi arayüzünü (envanter, tool
 | `GET /api/v1/posts/yasakli-modlar` | Yasaklı ve izin verilen mod rehberi |
 | `GET /api/v1/pages/oyun-kurallari` | Sunucu kuralları |
 | `GET /api/v1/pages/komutlar` | Oyun içi komut listesi |
+
+### `tesmp.me`
+
+| Uç Nokta | Açıklama |
+| --- | --- |
+| `GET /api/bounties` | Aktif kelle ödülleri (bounty) |
+| `GET /api/leaders/<tur>` | 11 kategoride canlı liderlik sıralamaları |
+| `GET /api/teams/<isim>` | Klan sıralaması, bütçesi ve üye listesi |
+| `GET /api/players/<isim>` | Oyuncu para, shard ve aktif bounty verisi |
+| `GET /api/economy` | Sunucu para/shard arzı ve işlem geçmişi |
+| `GET /api/summary` | 24 saatlik piyasa hacmi ve en popüler eşyalar |
+| `GET /api/market` | Canlı ihale ilanları, alım siparişleri ve son satışlar |
+| `GET /api/worth` | Eşyaların `/sell` sunucu satış fiyatları |
 
 ## Kurulum
 
