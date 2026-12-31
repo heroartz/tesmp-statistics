@@ -25,12 +25,16 @@ import {
 import {
   getPlayerBodyUrl,
   getPlayerHeadUrl,
+  type TesmpPlayerPlaces,
   type TesmpPlayerProfile,
 } from './tesmp.js';
 import { formatCompactMinorMoney } from './tesmpMe.js';
 
-function formatRankTag(place?: number): string | null {
+function formatRankTag(place?: number, compact = false): string | null {
   if (typeof place !== 'number' || place <= 0) return null;
+  if (compact && place >= 1_000) {
+    return `#${(place / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}K`;
+  }
   return `#${formatInt(place)}`;
 }
 
@@ -38,11 +42,62 @@ function rankTagColor(place?: number): string {
   return place === 1 ? MC.gold : MC.textSecondary;
 }
 
+const BEST_RANK_LABELS: Record<keyof TesmpPlayerPlaces, string> = {
+  money: 'Para',
+  shard: 'Shard',
+  bounty: 'Ödül',
+  playtime: 'Süre',
+  kills: 'Kill',
+  deaths: 'Ölüm',
+  kdr: 'KDR',
+  blocks_broken: 'Kırılan',
+  blocks_placed: 'Koyulan',
+  mobs_killed: 'Mob',
+};
+
+function findBestRank(profile: TesmpPlayerProfile): {
+  label: string;
+  place: number;
+  percentile?: number;
+} | null {
+  const places = profile.places;
+  if (!places) return null;
+
+  const keys: Array<keyof TesmpPlayerPlaces> = [
+    'money',
+    'shard',
+    'bounty',
+    'playtime',
+    'kills',
+    'kdr',
+    'blocks_broken',
+    'blocks_placed',
+    'mobs_killed',
+  ];
+
+  let best: { label: string; place: number; percentile?: number } | null = null;
+  for (const key of keys) {
+    const place = places[key];
+    if (typeof place !== 'number' || place <= 0) continue;
+    const total = profile.ranked_totals?.[key];
+    const percentile =
+      typeof total === 'number' && total > 0
+        ? Math.max(0.1, (place / total) * 100)
+        : undefined;
+    if (!best || place < best.place) {
+      best = { label: BEST_RANK_LABELS[key], place, percentile };
+    }
+  }
+  return best;
+}
+
 interface GridStatCell {
   icon: Sprite16;
   label: string;
   value: string;
   rankPlace?: number;
+  rightTag?: string;
+  rightTagColor?: string;
   valueColor?: string;
 }
 
@@ -58,33 +113,34 @@ function drawGridStatCell(
   const slotY = y + Math.floor((rowH - slotSize) / 2);
   drawSlotWithIcon(ctx, cell.icon, x, slotY, slotSize, 3);
 
-  const textX = x + slotSize + 16;
-  const textMaxW = colW - slotSize - 16;
+  const textX = x + slotSize + 12;
+  const textMaxW = colW - slotSize - 12;
 
-  setMcFont(ctx, FONT_SIZE.label, 400);
   ctx.textBaseline = 'top';
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  const labelW = Math.ceil(ctx.measureText(cell.label).width);
 
-  const rankTag = formatRankTag(cell.rankPlace);
+  let tagText = cell.rightTag ?? formatRankTag(cell.rankPlace);
+  const tagBold = cell.rankPlace === 1;
+  const tagColor = cell.rightTagColor ?? rankTagColor(cell.rankPlace);
+
   let labelMaxW = textMaxW;
+  if (tagText) {
+    setMcFont(ctx, FONT_SIZE.label, tagBold ? 700 : 400);
+    let tagW = Math.ceil(ctx.measureText(tagText).width);
 
-  if (rankTag) {
-    setMcFont(ctx, FONT_SIZE.label, cell.rankPlace === 1 ? 700 : 400);
-    const rankW = Math.ceil(ctx.measureText(rankTag).width);
-    setMcFont(ctx, FONT_SIZE.label, 400);
-    const labelW = Math.ceil(ctx.measureText(cell.label).width);
+    // If full 5-digit rank slightly exceeds available width, use compact form (#22,8K)
+    if (labelW + tagW + 6 > textMaxW && cell.rankPlace && !cell.rightTag) {
+      const compactTag = formatRankTag(cell.rankPlace, true);
+      if (compactTag) {
+        tagText = compactTag;
+        tagW = Math.ceil(ctx.measureText(tagText).width);
+      }
+    }
 
-    if (labelW + rankW + 10 <= textMaxW) {
-      setMcFont(ctx, FONT_SIZE.label, cell.rankPlace === 1 ? 700 : 400);
-      drawMcText(
-        ctx,
-        rankTag,
-        textX + textMaxW,
-        slotY + 4,
-        rankTagColor(cell.rankPlace),
-        'right',
-        2
-      );
-      labelMaxW = textMaxW - rankW - 10;
+    if (labelW + tagW + 6 <= textMaxW) {
+      drawMcText(ctx, tagText, textX + textMaxW, slotY + 4, tagColor, 'right', 2);
+      labelMaxW = textMaxW - tagW - 6;
     }
   }
 
@@ -102,7 +158,10 @@ function drawGridStatCell(
   setMcFont(ctx, FONT_SIZE.value, 700);
   let valStr = cell.value;
   if (ctx.measureText(valStr).width > textMaxW) {
-    setMcFont(ctx, px(6), 700); // 24 px fallback for extreme lengths
+    setMcFont(ctx, px(6), 700); // 24 px fallback for longer values
+    if (ctx.measureText(valStr).width > textMaxW) {
+      setMcFont(ctx, FONT_SIZE.label, 700); // 20 px fallback
+    }
     valStr = truncateText(ctx, valStr, textMaxW);
   }
   drawMcText(ctx, valStr, textX, slotY + 32, cell.valueColor ?? MC.text, 'left', 3);
@@ -115,8 +174,7 @@ export async function renderPlayerCard(
   const hasShards = profile.shards != null;
   const listingsCount = profile.active_listings_count ?? 0;
   const ordersCount = profile.active_orders_count ?? 0;
-  const hasMarketActivity = listingsCount > 0 || ordersCount > 0;
-  const hasEconomyPanel = hasMoney || hasShards || hasMarketActivity;
+  const bestRank = findBestRank(profile);
 
   const WIDTH = CARD_WIDTH; // 1080 px
   const gap = px(6); // 24 px equal outer margin & panel gap everywhere
@@ -141,48 +199,83 @@ export async function renderPlayerCard(
   const gridPadY = px(6); // 24 px
   const worldH = gridPadY * 2 + gridRowH * 2 + gridRowGap; // 228 px
 
-  // Panel 3 (Ekonomi & Piyasa): dedicated panel from tesmp.me
-  const ecoCells: GridStatCell[] = [];
-  if (hasMoney) {
-    ecoCells.push({
+  // Panel 3 (Ekonomi & Piyasa): ALWAYS visible for every player!
+  let marketValue: string;
+  let marketColor: string;
+  if (listingsCount > 0 && ordersCount > 0) {
+    marketValue = `${formatInt(listingsCount)} ihale · ${formatInt(ordersCount)} sip.`;
+    marketColor = MC.green;
+  } else if (listingsCount > 0) {
+    const valSuffix =
+      (profile.active_listings_value_minor ?? 0) > 0
+        ? ` (${formatCompactMinorMoney(profile.active_listings_value_minor ?? 0)})`
+        : '';
+    marketValue = `${formatInt(listingsCount)} ihale${valSuffix}`;
+    marketColor = MC.green;
+  } else if (ordersCount > 0) {
+    marketValue = `${formatInt(ordersCount)} sipariş`;
+    marketColor = MC.green;
+  } else {
+    marketValue = 'Aktif ilan yok';
+    marketColor = MC.textSecondary;
+  }
+
+  const bestRankCell: GridStatCell = bestRank
+    ? {
+        icon: ICONS_16.star,
+        label: 'En iyi sıra',
+        value: `${bestRank.label} #${formatInt(bestRank.place)}`,
+        valueColor: bestRank.place === 1 ? MC.gold : MC.text,
+        rightTag:
+          bestRank.percentile != null && bestRank.percentile <= 25
+            ? `%${formatDecimal(bestRank.percentile, 1)}`
+            : undefined,
+        rightTagColor:
+          bestRank.percentile != null && bestRank.percentile <= 5
+            ? MC.green
+            : MC.textSecondary,
+      }
+    : {
+        icon: ICONS_16.skull,
+        label: 'Kelle ödülü',
+        value:
+          profile.bounty_minor != null && profile.bounty_minor > 0
+            ? formatMoney(profile.bounty_minor)
+            : 'Aktif ödül yok',
+        valueColor:
+          profile.bounty_minor != null && profile.bounty_minor > 0
+            ? MC.red
+            : MC.textSecondary,
+      };
+
+  const ecoCells: GridStatCell[] = [
+    {
       icon: ICONS_16.coin,
       label: 'Para',
-      value: formatMoney(profile.money_minor ?? 0),
+      value: hasMoney ? formatMoney(profile.money_minor ?? 0) : 'Sıralama dışı',
+      valueColor: hasMoney ? MC.text : MC.textSecondary,
       rankPlace: profile.places?.money,
-    });
-  }
-  if (hasShards) {
-    ecoCells.push({
+    },
+    {
       icon: ICONS_16.shard,
       label: 'Shard',
-      value: formatInt(profile.shards ?? 0),
+      value: hasShards ? formatInt(profile.shards ?? 0) : 'Sıralama dışı',
+      valueColor: hasShards ? MC.text : MC.textSecondary,
       rankPlace: profile.places?.shard,
-    });
-  }
-  if (hasMarketActivity) {
-    const listingsVal =
-      listingsCount > 0 && (profile.active_listings_value_minor ?? 0) > 0
-        ? `${formatInt(listingsCount)} (${formatCompactMinorMoney(profile.active_listings_value_minor ?? 0)})`
-        : `${formatInt(listingsCount)} ilan`;
-    ecoCells.push({
+    },
+    {
       icon: ICONS_16.emerald,
-      label: 'Aktif ihale',
-      value: listingsVal,
-    });
-    ecoCells.push({
-      icon: ICONS_16.book,
-      label: 'Açık sipariş',
-      value: `${formatInt(ordersCount)} sipariş`,
-    });
-  }
+      label: 'Canlı piyasa',
+      value: marketValue,
+      valueColor: marketColor,
+    },
+    bestRankCell,
+  ];
 
-  const ecoRows = hasEconomyPanel ? Math.ceil(ecoCells.length / 2) : 0;
   const ecoY = worldY + worldH + gap;
-  const ecoH = hasEconomyPanel
-    ? gridPadY * 2 + ecoRows * gridRowH + (ecoRows - 1) * gridRowGap
-    : 0;
+  const ecoH = gridPadY * 2 + gridRowH * 2 + gridRowGap; // 228 px
 
-  const panelsBottom = hasEconomyPanel ? ecoY + ecoH : worldY + worldH;
+  const panelsBottom = ecoY + ecoH;
   const footerY = panelsBottom + gap;
   const HEIGHT = footerY + FONT_SIZE.label + gap;
 
@@ -207,7 +300,7 @@ export async function renderPlayerCard(
 
   const podiumScale = 0.92;
   const podiumBottomOffset = Math.round(116 * podiumScale);
-  const skinH = Math.min(352, availableH - podiumBottomOffset - 8);
+  const skinH = Math.min(368, availableH - podiumBottomOffset - 8);
   const totalAssemblyH = skinH - 14 + podiumBottomOffset;
   const assemblyTopY = availableTop + Math.floor((availableH - totalAssemblyH) / 2);
   const podiumTopCy = assemblyTopY + skinH - 14;
@@ -448,19 +541,17 @@ export async function renderPlayerCard(
   });
 
   // ==========================================================================
-  // 5. Panel 3 (Ekonomi & Piyasa): dedicated tesmp.me panel
+  // 5. Panel 3 (Ekonomi & Piyasa): always rendered with tesmp.me data
   // ==========================================================================
-  if (hasEconomyPanel) {
-    drawBevelPanel(ctx, rightX, ecoY, rightW, ecoH);
+  drawBevelPanel(ctx, rightX, ecoY, rightW, ecoH);
 
-    ecoCells.forEach((stat, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const sx = rightX + gridPadX + col * (gridColW + gridColGap);
-      const sy = ecoY + gridPadY + row * (gridRowH + gridRowGap);
-      drawGridStatCell(ctx, stat, sx, sy, gridColW, gridRowH, worldSlotSize);
-    });
-  }
+  ecoCells.forEach((stat, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const sx = rightX + gridPadX + col * (gridColW + gridColGap);
+    const sy = ecoY + gridPadY + row * (gridRowH + gridRowGap);
+    drawGridStatCell(ctx, stat, sx, sy, gridColW, gridRowH, worldSlotSize);
+  });
 
   // ==========================================================================
   // 6. Bottom Row: İlk giriş (+ Son görülme ONLY when offline; NO UUID!)

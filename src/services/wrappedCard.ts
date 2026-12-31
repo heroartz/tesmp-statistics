@@ -50,10 +50,13 @@ export interface WrappedArchetype {
   icon: Sprite16;
 }
 
-export interface BestRankHighlight {
+export interface RankHighlight {
   key: keyof TesmpPlayerPlaces;
-  label: string;
+  shortLabel: string;
+  fullLabel: string;
+  icon: Sprite16;
   place: number;
+  total?: number;
   percentile?: number;
 }
 
@@ -70,27 +73,31 @@ export interface WrappedStats {
   archetype: WrappedArchetype;
   combatNote: string;
   economyNote: string;
-  bestRank: BestRankHighlight | null;
+  bestRank: RankHighlight | null;
+  topRanks: RankHighlight[];
 }
 
-const RANK_LABELS: Record<keyof TesmpPlayerPlaces, string> = {
-  money: 'Para',
-  shard: 'Shard',
-  bounty: 'Ödül',
-  playtime: 'Süre',
-  kills: 'Kill',
-  deaths: 'Ölüm',
-  kdr: 'KDR',
-  blocks_broken: 'Kırılan',
-  blocks_placed: 'Koyulan',
-  mobs_killed: 'Mob',
+const RANK_META: Record<
+  keyof TesmpPlayerPlaces,
+  { short: string; full: string; icon: Sprite16 }
+> = {
+  money: { short: 'Para', full: 'Para', icon: ICONS_16.coin },
+  shard: { short: 'Shard', full: 'Shard', icon: ICONS_16.shard },
+  bounty: { short: 'Ödül', full: 'Kelle ödülü', icon: ICONS_16.skull },
+  playtime: { short: 'Süre', full: 'Oyun süresi', icon: ICONS_16.clock },
+  kills: { short: 'Kill', full: 'Öldürme', icon: ICONS_16.sword },
+  deaths: { short: 'Ölüm', full: 'Ölüm', icon: ICONS_16.skull },
+  kdr: { short: 'KDR', full: 'KDR', icon: ICONS_16.star },
+  blocks_broken: { short: 'Kırılan', full: 'Kırılan blok', icon: ICONS_16.pickaxe },
+  blocks_placed: { short: 'Koyulan', full: 'Koyulan blok', icon: ICONS_16.grass },
+  mobs_killed: { short: 'Mob', full: 'Mob öldürme', icon: ICONS_16.creeper },
 };
 
-function computeBestRank(profile: TesmpPlayerProfile): BestRankHighlight | null {
+function computeTopRanks(profile: TesmpPlayerProfile): RankHighlight[] {
   const places = profile.places;
-  if (!places) return null;
+  if (!places) return [];
 
-  const candidates: Array<keyof TesmpPlayerPlaces> = [
+  const keys: Array<keyof TesmpPlayerPlaces> = [
     'money',
     'shard',
     'bounty',
@@ -102,8 +109,8 @@ function computeBestRank(profile: TesmpPlayerProfile): BestRankHighlight | null 
     'mobs_killed',
   ];
 
-  let best: BestRankHighlight | null = null;
-  for (const key of candidates) {
+  const items: RankHighlight[] = [];
+  for (const key of keys) {
     const place = places[key];
     if (typeof place !== 'number' || place <= 0) continue;
     const total = profile.ranked_totals?.[key];
@@ -111,17 +118,20 @@ function computeBestRank(profile: TesmpPlayerProfile): BestRankHighlight | null 
       typeof total === 'number' && total > 0
         ? Math.max(0.1, (place / total) * 100)
         : undefined;
-
-    if (!best || place < best.place) {
-      best = {
-        key,
-        label: RANK_LABELS[key],
-        place,
-        percentile,
-      };
-    }
+    const meta = RANK_META[key];
+    items.push({
+      key,
+      shortLabel: meta.short,
+      fullLabel: meta.full,
+      icon: meta.icon,
+      place,
+      total,
+      percentile,
+    });
   }
-  return best;
+
+  items.sort((a, b) => a.place - b.place);
+  return items;
 }
 
 export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
@@ -141,7 +151,9 @@ export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
   const placedStacks = Math.floor(profile.blocks_placed / 64);
   const mobsPerHour = totalHours >= 0.1 ? profile.mobs_killed / totalHours : 0;
   const computedKdr = profile.deaths === 0 ? profile.kills : profile.kdr;
-  const bestRank = computeBestRank(profile);
+
+  const topRanks = computeTopRanks(profile);
+  const bestRank = topRanks[0] ?? null;
 
   const moneyMinor = profile.money_minor ?? 0;
   const shards = profile.shards ?? 0;
@@ -149,6 +161,7 @@ export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
   const moneyPlace = profile.places?.money;
   const shardPlace = profile.places?.shard;
   const bountyPlace = profile.places?.bounty;
+  const mobsPlace = profile.places?.mobs_killed;
 
   let archetype: WrappedArchetype;
   if (bountyPlace === 1 || bountyMinor >= 10_000_000) {
@@ -196,7 +209,10 @@ export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
       tagline: 'Blok blok kendi mirasını inşa ediyor.',
       icon: ICONS_16.grass,
     };
-  } else if (profile.mobs_killed >= 2_500) {
+  } else if (
+    profile.mobs_killed >= 1_500 ||
+    (mobsPlace != null && mobsPlace <= 500 && profile.mobs_killed >= 500)
+  ) {
     archetype = {
       title: 'Canavar Avcısı',
       tagline: 'Gecenin yaratıklarına göz açtırmıyor.',
@@ -230,7 +246,7 @@ export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
 
   let combatNote: string;
   if (bountyMinor > 0) {
-    combatNote = `Başına ${formatMoney(bountyMinor)} ödül konmuş — dikkatli ol!`;
+    combatNote = `Başına ${formatMoney(bountyMinor)} ödül konmuş, dikkatli ol!`;
   } else if (profile.kills === 0 && profile.deaths === 0) {
     combatNote = 'Henüz PvP savaşına girmedi.';
   } else if (profile.deaths === 0 && profile.kills > 0) {
@@ -240,7 +256,7 @@ export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
   } else if (computedKdr >= 1) {
     combatNote = 'Dengeli ve istikrarlı bir savaş performansı.';
   } else if (profile.kills === 0) {
-    combatNote = 'Savaş yerine hayatta kalmaya odaklandı.';
+    combatNote = 'PvP yerine PvE ve hayatta kalmaya odaklandı.';
   } else {
     combatNote = 'Zorlu çarpışmalarda tecrübe kazandı.';
   }
@@ -256,10 +272,12 @@ export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
     economyNote = `Shard sıralamasında #${formatInt(shardPlace)} ile üst sıralarda.`;
   } else if ((profile.active_listings_count ?? 0) > 0) {
     economyNote = `İhale evinde şu an ${formatInt(profile.active_listings_count ?? 0)} aktif ilanı bulunuyor.`;
-  } else if (profile.money_minor != null || profile.shards != null) {
-    economyNote = 'TeSMP ekonomisinde kendi servetini büyütüyor.';
+  } else if (bestRank?.percentile != null) {
+    economyNote = `${bestRank.fullLabel}: ${formatInt(bestRank.total ?? 0)} oyuncu içinde ilk %${formatDecimal(bestRank.percentile, 1)}.`;
+  } else if (bestRank) {
+    economyNote = `En güçlü kategorisi: ${bestRank.fullLabel} (#${formatInt(bestRank.place)}).`;
   } else {
-    economyNote = 'Bu oyuncu için henüz tesmp.me ekonomi kaydı oluşmadı.';
+    economyNote = 'TeSMP sıralamalarında yükselmeye devam ediyor.';
   }
 
   return {
@@ -276,14 +294,18 @@ export function computeWrappedStats(profile: TesmpPlayerProfile): WrappedStats {
     combatNote,
     economyNote,
     bestRank,
+    topRanks,
   };
 }
 
 const SLIDE_WIDTH = CARD_WIDTH; // 1080 px
 const SLIDE_HEIGHT = 620; // Uniform across all 6 slides so flipping never jumps
 
-function formatRankTag(place?: number): string | null {
+function formatRankTag(place?: number, compact = false): string | null {
   if (typeof place !== 'number' || place <= 0) return null;
+  if (compact && place >= 1_000) {
+    return `#${(place / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}K`;
+  }
   return `#${formatInt(place)}`;
 }
 
@@ -383,28 +405,52 @@ function drawSlotCell(
     value: string;
     valueColor?: string;
     rankPlace?: number;
+    rightTag?: string;
+    rightTagColor?: string;
   }
 ): void {
-  const { x, y, colW, slotSize, icon, label, value, valueColor, rankPlace } = options;
+  const {
+    x,
+    y,
+    colW,
+    slotSize,
+    icon,
+    label,
+    value,
+    valueColor,
+    rankPlace,
+    rightTag,
+    rightTagColor,
+  } = options;
   drawSlotWithIcon(ctx, icon, x, y, slotSize, 3);
 
-  const tx = x + slotSize + 16;
-  const tw = colW - slotSize - 16;
+  const tx = x + slotSize + 12;
+  const tw = colW - slotSize - 12;
 
   ctx.textBaseline = 'top';
-  const rankTag = formatRankTag(rankPlace);
+  setMcFont(ctx, FONT_SIZE.label, 400);
+  const labelW = Math.ceil(ctx.measureText(label).width);
+
+  let tagText = rightTag ?? formatRankTag(rankPlace);
+  const tagBold = rankPlace === 1;
+  const tagColor = rightTagColor ?? rankTagColor(rankPlace);
   let labelMaxW = tw;
 
-  if (rankTag) {
-    setMcFont(ctx, FONT_SIZE.label, rankPlace === 1 ? 700 : 400);
-    const rankW = Math.ceil(ctx.measureText(rankTag).width);
-    setMcFont(ctx, FONT_SIZE.label, 400);
-    const labelW = Math.ceil(ctx.measureText(label).width);
+  if (tagText) {
+    setMcFont(ctx, FONT_SIZE.label, tagBold ? 700 : 400);
+    let tagW = Math.ceil(ctx.measureText(tagText).width);
 
-    if (labelW + rankW + 10 <= tw) {
-      setMcFont(ctx, FONT_SIZE.label, rankPlace === 1 ? 700 : 400);
-      drawMcText(ctx, rankTag, tx + tw, y + 2, rankTagColor(rankPlace), 'right', 2);
-      labelMaxW = tw - rankW - 10;
+    if (labelW + tagW + 6 > tw && rankPlace && !rightTag) {
+      const compactTag = formatRankTag(rankPlace, true);
+      if (compactTag) {
+        tagText = compactTag;
+        tagW = Math.ceil(ctx.measureText(tagText).width);
+      }
+    }
+
+    if (labelW + tagW + 6 <= tw) {
+      drawMcText(ctx, tagText, tx + tw, y + 2, tagColor, 'right', 2);
+      labelMaxW = tw - tagW - 6;
     }
   }
 
@@ -454,7 +500,6 @@ function renderIntroSlide(
     textColor: hasRank ? MC.gold : MC.textSecondary,
   });
 
-  // Top Header: TeSMP Wrapped + tesmp.net
   setMcFont(ctx, FONT_SIZE.label, 700);
   ctx.textBaseline = 'top';
   drawMcText(ctx, 'tesmp.net', rightX + rightW, gap + 10, MC.gold, 'right', 2);
@@ -528,7 +573,7 @@ function renderIntroSlide(
     );
   }
 
-  // Panel 2: Opening Milestones (Sunucuda geçen | En iyi sıralama or İlk giriş)
+  // Panel 2: Opening Milestones (Sunucuda geçen | En iyi sıra + İlk %X)
   const p2Y = p1Y + p1H + gap;
   const p2H = panelsBottom - p2Y;
   drawBevelPanel(ctx, rightX, p2Y, rightW, p2H);
@@ -550,15 +595,24 @@ function renderIntroSlide(
   });
 
   if (stats.bestRank) {
+    const pctTag =
+      stats.bestRank.percentile != null && stats.bestRank.percentile <= 25
+        ? `%${formatDecimal(stats.bestRank.percentile, 1)}`
+        : undefined;
     drawSlotCell(ctx, {
       x: rightX + padX + colW + colGap,
       y: slotY,
       colW,
       slotSize,
       icon: ICONS_16.star,
-      label: 'En iyi sıralama',
-      value: `${stats.bestRank.label} #${formatInt(stats.bestRank.place)}`,
+      label: 'En iyi sıra',
+      value: `${stats.bestRank.shortLabel} #${formatInt(stats.bestRank.place)}`,
       valueColor: stats.bestRank.place === 1 ? MC.gold : MC.text,
+      rightTag: pctTag,
+      rightTagColor:
+        stats.bestRank.percentile != null && stats.bestRank.percentile <= 5
+          ? MC.green
+          : MC.textSecondary,
     });
   } else {
     drawSlotCell(ctx, {
@@ -665,7 +719,7 @@ function renderArchetypeSlide(
   setMcFont(ctx, FONT_SIZE.hero, 700);
   let titleText = stats.archetype.title;
   if (ctx.measureText(titleText).width > archTextW) {
-    setMcFont(ctx, px(9), 700); // 36 px fallback for longer titles like Shard Koleksiyoncusu
+    setMcFont(ctx, px(9), 700);
     titleText = truncateText(ctx, titleText, archTextW);
   }
   drawMcText(ctx, titleText, archTextX, p1Y + px(7) + 28, MC.gold, 'left', 4);
@@ -714,8 +768,8 @@ function renderArchetypeSlide(
   });
 
   const percentileNote =
-    stats.bestRank?.percentile != null && stats.bestRank.percentile <= 10
-      ? `  ·  ${stats.bestRank.label} ilk %${formatDecimal(stats.bestRank.percentile, 1)}`
+    stats.bestRank?.percentile != null && stats.bestRank.percentile <= 25
+      ? `  ·  ${stats.bestRank.shortLabel} ilk %${formatDecimal(stats.bestRank.percentile, 1)}`
       : '';
   drawSlideFooter(
     ctx,
@@ -854,17 +908,29 @@ function renderCombatSlide(
   const slot64 = px(16); // 64 px
   const slotY = p2Y + Math.floor((p2H - slot64) / 2);
 
+  const mobPlace = profile.places?.mobs_killed;
+  const mobTotal = profile.ranked_totals?.mobs_killed;
+  const mobPct =
+    mobPlace && mobTotal ? Math.max(0.1, (mobPlace / mobTotal) * 100) : null;
+  const mobSuffix = mobPlace
+    ? mobPct != null && mobPct <= 25
+      ? `· #${formatInt(mobPlace)} (İlk %${formatDecimal(mobPct, 1)})`
+      : `· #${formatInt(mobPlace)}`
+    : null;
+
   const pveItems: Array<{
     icon: Sprite16;
     label: string;
     value: string;
-    rankPlace?: number;
+    inlineSuffix?: string | null;
+    suffixColor?: string;
   }> = [
     {
       icon: ICONS_16.creeper,
       label: 'Mob öldürme',
       value: formatInt(profile.mobs_killed),
-      rankPlace: profile.places?.mobs_killed,
+      inlineSuffix: mobSuffix,
+      suffixColor: mobPlace === 1 ? MC.gold : MC.textSecondary,
     },
     {
       icon: ICONS_16.clock,
@@ -883,19 +949,20 @@ function renderCombatSlide(
     setMcFont(ctx, FONT_SIZE.label, 400);
     drawMcText(ctx, item.label, tx, slotY, MC.textSecondary, 'left', 2);
 
-    const rankTag = formatRankTag(item.rankPlace);
-    if (rankTag) {
+    if (item.inlineSuffix) {
       const labelW = Math.ceil(ctx.measureText(item.label).width);
-      setMcFont(ctx, FONT_SIZE.label, item.rankPlace === 1 ? 700 : 400);
-      drawMcText(
-        ctx,
-        `· ${rankTag}`,
-        tx + labelW + 10,
-        slotY,
-        rankTagColor(item.rankPlace),
-        'left',
-        2
-      );
+      const remW = tw - labelW - 10;
+      if (remW > 40) {
+        drawMcText(
+          ctx,
+          truncateText(ctx, item.inlineSuffix, remW),
+          tx + labelW + 10,
+          slotY,
+          item.suffixColor ?? MC.textSecondary,
+          'left',
+          2
+        );
+      }
     }
 
     setMcFont(ctx, FONT_SIZE.hero, 700);
@@ -939,7 +1006,7 @@ function renderWorldSlide(
   const subText = profile.rank ? `${profile.name}  ·  ${profile.rank}` : profile.name;
   drawMcText(ctx, subText, gap, subY, MC.textSecondary, 'left', 2);
 
-  // Panel 1: Kırılan blok & Koyulan blok (with global #rank!)
+  // Panel 1: Kırılan blok & Koyulan blok (with inline #rank & stack/shulker)
   const p1Y = subY + FONT_SIZE.label + gap;
   const p1H = px(52); // 208 px
   drawBevelPanel(ctx, gap, p1Y, contentW, p1H);
@@ -949,11 +1016,31 @@ function renderWorldSlide(
   const colW = Math.floor((contentW - padX * 2 - colGap) / 2);
   const slot64 = px(16); // 64 px
 
+  const brokenPct =
+    profile.places?.blocks_broken && profile.ranked_totals?.blocks_broken
+      ? Math.max(
+          0.1,
+          (profile.places.blocks_broken / profile.ranked_totals.blocks_broken) * 100
+        )
+      : null;
+  const placedPct =
+    profile.places?.blocks_placed && profile.ranked_totals?.blocks_placed
+      ? Math.max(
+          0.1,
+          (profile.places.blocks_placed / profile.ranked_totals.blocks_placed) * 100
+        )
+      : null;
+
   const brokenMeta =
     stats.brokenShulkers > 0
       ? `${formatInt(stats.brokenStacks)} stack  ·  ${formatInt(stats.brokenShulkers)} shulker`
-      : `${formatInt(stats.brokenStacks)} stack`;
-  const placedMeta = `${formatInt(stats.placedStacks)} stack`;
+      : brokenPct != null && brokenPct <= 30
+        ? `${formatInt(stats.brokenStacks)} stack  ·  İlk %${formatDecimal(brokenPct, 1)}`
+        : `${formatInt(stats.brokenStacks)} stack`;
+  const placedMeta =
+    placedPct != null && placedPct <= 30
+      ? `${formatInt(stats.placedStacks)} stack  ·  İlk %${formatDecimal(placedPct, 1)}`
+      : `${formatInt(stats.placedStacks)} stack`;
 
   const blockCols: Array<{
     icon: Sprite16;
@@ -1077,7 +1164,7 @@ function renderWorldSlide(
 }
 
 // ============================================================================
-// Slide 5 / 6 — Ekonomi, Ödül & Piyasa (tesmp.me)
+// Slide 5 / 6 — Ekonomi ve Sıralamalar (tesmp.me)
 // ============================================================================
 
 function renderEconomySlide(
@@ -1096,7 +1183,7 @@ function renderEconomySlide(
   drawMcText(ctx, 'tesmp.me', SLIDE_WIDTH - gap, gap + 10, MC.gold, 'right', 2);
 
   setMcFont(ctx, FONT_SIZE.hero, 700);
-  drawMcText(ctx, 'Ekonomi ve piyasa', gap, gap, MC.text, 'left', 4);
+  drawMcText(ctx, 'Ekonomi ve sıralamalar', gap, gap, MC.text, 'left', 4);
 
   const subY = gap + FONT_SIZE.hero + 10;
   setMcFont(ctx, FONT_SIZE.label, 400);
@@ -1113,187 +1200,240 @@ function renderEconomySlide(
     2
   );
 
-  // Panel 1: Wealth Big 2 (Para | Shard with exact tesmp.me ranks!)
+  const padX = px(7);
+  const col3Gap = px(5);
+  const col3W = Math.floor((contentW - padX * 2 - col3Gap * 2) / 3);
+  const slot48 = px(12); // 48 px
+
+  // Panel 1: Ekonomi & Piyasa (3 equal columns: Para | Shard | Ödül / Piyasa)
   const p1Y = subY + FONT_SIZE.label + gap;
-  const p1H = px(52); // 208 px
+  const p1H = px(44); // 176 px
   drawBevelPanel(ctx, gap, p1Y, contentW, p1H);
 
-  const padX = px(7);
-  const colGap = px(7);
-  const colW = Math.floor((contentW - padX * 2 - colGap) / 2);
-  const slot64 = px(16); // 64 px
-
-  const moneyVal =
-    profile.money_minor != null ? formatMoney(profile.money_minor) : 'Veri yok';
-  const moneyRank = profile.places?.money;
-  const moneyNote =
-    moneyRank != null
-      ? `Para sıralaması: #${formatInt(moneyRank)}`
-      : profile.money_minor != null
-        ? 'Sunucu bakiyesi'
-        : 'Henüz bakiye kaydı yok';
-
-  const shardVal =
-    profile.shards != null ? formatInt(profile.shards) : 'Veri yok';
-  const shardRank = profile.places?.shard;
-  const shardNote =
-    shardRank != null
-      ? `Shard sıralaması: #${formatInt(shardRank)}`
-      : profile.shards != null
-        ? 'Toplam shard bakiyesi'
-        : 'Henüz shard kaydı yok';
-
-  const wealthCols = [
-    {
-      icon: ICONS_16.coin,
-      label: 'Para',
-      value: moneyVal,
-      valueColor: profile.money_minor != null ? MC.text : MC.textSecondary,
-      note: moneyNote,
-      noteColor: moneyRank === 1 ? MC.gold : MC.textSecondary,
-      rankPlace: moneyRank,
-    },
-    {
-      icon: ICONS_16.shard,
-      label: 'Shard',
-      value: shardVal,
-      valueColor: profile.shards != null ? MC.text : MC.textSecondary,
-      note: shardNote,
-      noteColor: shardRank === 1 ? MC.gold : MC.textSecondary,
-      rankPlace: shardRank,
-    },
-  ];
-
-  wealthCols.forEach((col, idx) => {
-    const cx = gap + padX + idx * (colW + colGap);
-    const sy = p1Y + px(7);
-    drawSlotWithIcon(ctx, col.icon, cx, sy, slot64, 3);
-
-    const tx = cx + slot64 + 18;
-    const tw = colW - slot64 - 18;
-
-    ctx.textBaseline = 'top';
-    setMcFont(ctx, FONT_SIZE.label, 400);
-    drawMcText(ctx, col.label, tx, sy + 2, MC.textSecondary, 'left', 2);
-
-    setMcFont(ctx, FONT_SIZE.hero, 700);
-    let val = col.value;
-    if (ctx.measureText(val).width > tw) {
-      setMcFont(ctx, FONT_SIZE.value, 700);
-      val = truncateText(ctx, val, tw);
-    }
-    drawMcText(ctx, val, tx, sy + 28, col.valueColor, 'left', 4);
-
-    setMcFont(ctx, FONT_SIZE.label, col.rankPlace === 1 ? 700 : 400);
-    drawMcText(
-      ctx,
-      truncateText(ctx, col.note, colW),
-      cx,
-      p1Y + p1H - px(7) - FONT_SIZE.label,
-      col.noteColor,
-      'left',
-      2
-    );
-  });
-
-  // Panel 2: Active Bounty & Live Market / Clan
-  const p2Y = p1Y + p1H + gap;
-  const p2H = panelsBottom - p2Y;
-  drawBevelPanel(ctx, gap, p2Y, contentW, p2H);
-
-  const slotY = p2Y + Math.floor((p2H - slot64) / 2);
-
+  const hasMoney = profile.money_minor != null;
+  const hasShards = profile.shards != null;
   const hasBounty = profile.bounty_minor != null && profile.bounty_minor > 0;
-  const bountyRankStr =
-    profile.places?.bounty != null ? ` (#${formatInt(profile.places.bounty)})` : '';
-  const bountyLabel = hasBounty
-    ? `Kelle ödülü${bountyRankStr}`
-    : 'Kelle ödülü';
-  const bountyVal = hasBounty
-    ? formatMoney(profile.bounty_minor ?? 0)
-    : 'Aktif ödül yok';
-
   const listingsCount = profile.active_listings_count ?? 0;
   const ordersCount = profile.active_orders_count ?? 0;
   const hasMarket = listingsCount > 0 || ordersCount > 0;
 
-  let rightSlot: {
+  let thirdCol: {
     icon: Sprite16;
     label: string;
+    subRank?: string | null;
+    subRankColor?: string;
     value: string;
-    color: string;
+    valueColor: string;
   };
-  if (hasMarket) {
+
+  if (hasBounty) {
+    const bRank = profile.places?.bounty;
+    thirdCol = {
+      icon: ICONS_16.skull,
+      label: 'Kelle ödülü',
+      subRank: bRank ? `#${formatInt(bRank)}` : `${formatInt(profile.bounty_count ?? 1)} teklif`,
+      subRankColor: bRank === 1 ? MC.gold : MC.textSecondary,
+      value: formatMoney(profile.bounty_minor ?? 0),
+      valueColor: MC.red,
+    };
+  } else if (hasMarket) {
     const parts: string[] = [];
     if (listingsCount > 0) parts.push(`${formatInt(listingsCount)} ihale`);
     if (ordersCount > 0) parts.push(`${formatInt(ordersCount)} sipariş`);
-    const labelSuffix =
-      listingsCount > 0 && (profile.active_listings_value_minor ?? 0) > 0
-        ? ` (${formatCompactMinorMoney(profile.active_listings_value_minor ?? 0)})`
-        : '';
-    rightSlot = {
-      icon: ICONS_16.emerald,
-      label: `Canlı piyasa${labelSuffix}`,
-      value: parts.join(' · '),
-      color: MC.green,
-    };
-  } else if (profile.team) {
-    const memberInfo =
-      profile.team_member_count && profile.team_member_count > 1
-        ? `${profile.team} (${formatInt(profile.team_member_count)} üye)`
-        : profile.team;
-    rightSlot = {
-      icon: ICONS_16.book,
-      label: 'Klan',
-      value: memberInfo,
-      color: MC.text,
-    };
-  } else {
-    rightSlot = {
+    thirdCol = {
       icon: ICONS_16.emerald,
       label: 'Canlı piyasa',
-      value: 'Aktif ilan yok',
-      color: MC.textSecondary,
+      subRank:
+        listingsCount > 0 && (profile.active_listings_value_minor ?? 0) > 0
+          ? formatCompactMinorMoney(profile.active_listings_value_minor ?? 0)
+          : 'Aktif',
+      subRankColor: MC.textSecondary,
+      value: parts.join(' · '),
+      valueColor: MC.green,
+    };
+  } else if (profile.team && (profile.team_kill_place || profile.team_money_place)) {
+    const tRank = profile.team_kill_place ?? profile.team_money_place;
+    const tKind = profile.team_kill_place ? 'Kill sırası' : 'Para sırası';
+    thirdCol = {
+      icon: ICONS_16.book,
+      label: `Klan ${tKind}`,
+      subRank: profile.team,
+      subRankColor: MC.textSecondary,
+      value: `#${formatInt(tRank ?? 0)}`,
+      valueColor: tRank === 1 ? MC.gold : MC.text,
+    };
+  } else {
+    thirdCol = {
+      icon: ICONS_16.emerald,
+      label: 'Ödül ve piyasa',
+      subRank: '0 ödül · 0 ilan',
+      subRankColor: MC.textSecondary,
+      value: 'Temiz sicil',
+      valueColor: MC.textSecondary,
     };
   }
 
-  const bottomCols = [
+  const ecoCols = [
     {
-      icon: ICONS_16.skull,
-      label: bountyLabel,
-      value: bountyVal,
-      color: hasBounty ? MC.red : MC.textSecondary,
+      icon: ICONS_16.coin,
+      label: 'Para',
+      subRank: formatRankTag(profile.places?.money),
+      subRankColor: rankTagColor(profile.places?.money),
+      value: hasMoney ? formatMoney(profile.money_minor ?? 0) : 'Sıralama dışı',
+      valueColor: hasMoney ? MC.text : MC.textSecondary,
     },
-    rightSlot,
+    {
+      icon: ICONS_16.shard,
+      label: 'Shard',
+      subRank: formatRankTag(profile.places?.shard),
+      subRankColor: rankTagColor(profile.places?.shard),
+      value: hasShards ? formatInt(profile.shards ?? 0) : 'Sıralama dışı',
+      valueColor: hasShards ? MC.text : MC.textSecondary,
+    },
+    thirdCol,
   ];
 
-  bottomCols.forEach((col, idx) => {
-    const cx = gap + padX + idx * (colW + colGap);
-    drawSlotWithIcon(ctx, col.icon, cx, slotY, slot64, 3);
+  ecoCols.forEach((col, idx) => {
+    const cx = gap + padX + idx * (col3W + col3Gap);
+    const slotTop = p1Y + px(6);
+    drawSlotWithIcon(ctx, col.icon, cx, slotTop, slot48, 2);
 
-    const tx = cx + slot64 + 18;
-    const tw = colW - slot64 - 18;
+    const lx = cx + slot48 + 12;
+    const lw = col3W - slot48 - 12;
 
-    setMcFont(ctx, FONT_SIZE.label, 400);
+    if (col.subRank) {
+      setMcFont(ctx, FONT_SIZE.label, 400);
+      ctx.textBaseline = 'top';
+      drawMcText(
+        ctx,
+        truncateText(ctx, col.label, lw),
+        lx,
+        slotTop + 2,
+        MC.textSecondary,
+        'left',
+        2
+      );
+      setMcFont(ctx, FONT_SIZE.label, col.subRankColor === MC.gold ? 700 : 400);
+      drawMcText(
+        ctx,
+        truncateText(ctx, col.subRank, lw),
+        lx,
+        slotTop + 26,
+        col.subRankColor ?? MC.textSecondary,
+        'left',
+        2
+      );
+    } else {
+      setMcFont(ctx, FONT_SIZE.label, 400);
+      ctx.textBaseline = 'middle';
+      drawMcText(
+        ctx,
+        truncateText(ctx, col.label, lw),
+        lx,
+        slotTop + Math.floor(slot48 / 2) + 1,
+        MC.textSecondary,
+        'left',
+        2
+      );
+    }
+
+    // Main value underneath
+    const isShortNumeric = col.value.length <= 10 && col.valueColor !== MC.textSecondary;
+    setMcFont(ctx, isShortNumeric ? px(9) : FONT_SIZE.value, 700);
     ctx.textBaseline = 'top';
+    let valText = col.value;
+    if (ctx.measureText(valText).width > col3W) {
+      setMcFont(ctx, FONT_SIZE.value, 700);
+      if (ctx.measureText(valText).width > col3W) {
+        setMcFont(ctx, px(6), 700);
+      }
+      valText = truncateText(ctx, valText, col3W);
+    }
+    drawMcText(ctx, valText, cx, slotTop + slot48 + 20, col.valueColor, 'left', 3);
+  });
+
+  // Panel 2: En iyi 3 sunucu sıralaması (with exact Top % percentiles!)
+  const p2Y = p1Y + p1H + gap;
+  const p2H = panelsBottom - p2Y;
+  drawBevelPanel(ctx, gap, p2Y, contentW, p2H);
+
+  setMcFont(ctx, FONT_SIZE.label, 700);
+  ctx.textBaseline = 'top';
+  drawMcText(
+    ctx,
+    'En iyi sunucu sıralamaları',
+    gap + padX,
+    p2Y + px(5),
+    MC.textSecondary,
+    'left',
+    2
+  );
+
+  const top3 = stats.topRanks.slice(0, 3);
+  if (top3.length === 0) {
+    setMcFont(ctx, FONT_SIZE.label, 400);
+    ctx.textBaseline = 'middle';
     drawMcText(
       ctx,
-      truncateText(ctx, col.label, tw),
-      tx,
-      slotY + 2,
+      'Henüz sunucu sıralaması kaydı bulunmuyor.',
+      gap + padX,
+      p2Y + Math.floor(p2H / 2) + 12,
       MC.textSecondary,
       'left',
       2
     );
+  } else {
+    const slot64 = px(16); // 64 px
+    const rowTop = p2Y + px(5) + FONT_SIZE.label + px(5);
 
-    setMcFont(ctx, FONT_SIZE.value, 700);
-    let val = col.value;
-    if (ctx.measureText(val).width > tw) {
-      setMcFont(ctx, px(6), 700);
-      val = truncateText(ctx, val, tw);
-    }
-    drawMcText(ctx, val, tx, slotY + 30, col.color, 'left', 3);
-  });
+    top3.forEach((rank, idx) => {
+      const cx = gap + padX + idx * (col3W + col3Gap);
+      drawSlotWithIcon(ctx, rank.icon, cx, rowTop, slot64, 3);
+
+      const tx = cx + slot64 + 14;
+      const tw = col3W - slot64 - 14;
+
+      setMcFont(ctx, FONT_SIZE.label, 400);
+      ctx.textBaseline = 'top';
+      drawMcText(
+        ctx,
+        truncateText(ctx, rank.fullLabel, tw),
+        tx,
+        rowTop + 2,
+        MC.textSecondary,
+        'left',
+        2
+      );
+
+      setMcFont(ctx, FONT_SIZE.value, 700);
+      drawMcText(
+        ctx,
+        `#${formatInt(rank.place)}`,
+        tx,
+        rowTop + 30,
+        rank.place === 1 ? MC.gold : MC.text,
+        'left',
+        3
+      );
+
+      const subLine =
+        rank.percentile != null
+          ? `İlk %${formatDecimal(rank.percentile, 1)}`
+          : rank.place === 1
+            ? 'Sunucu birincisi'
+            : 'Aktif sıralama';
+      setMcFont(ctx, FONT_SIZE.label, 400);
+      drawMcText(
+        ctx,
+        subLine,
+        cx,
+        rowTop + slot64 + 14,
+        rank.percentile != null && rank.percentile <= 5 ? MC.green : MC.textSecondary,
+        'left',
+        2
+      );
+    });
+  }
 
   drawSlideFooter(ctx, stats.economyNote, 4);
 
@@ -1384,7 +1524,7 @@ function renderSummarySlide(
     );
   }
 
-  // Panel 1: Top 4 Headline Stats (2x2 grid including tesmp.me Para!)
+  // Panel 1: Top 4 Headline Stats (2x2 grid)
   const p1Y = badgeY + 36 + gap;
   const p1H = px(58); // 232 px
   drawBevelPanel(ctx, rightX, p1Y, rightW, p1H);
@@ -1461,7 +1601,7 @@ function renderSummarySlide(
     });
   });
 
-  // Panel 2: Bottom Highlights (Shard + En iyi sıralama!)
+  // Panel 2: Bottom Highlights (Shard/Koyulan blok + En iyi sıra + İlk %X)
   const p2Y = p1Y + p1H + gap;
   const p2H = panelsBottom - p2Y;
   drawBevelPanel(ctx, rightX, p2Y, rightW, p2H);
@@ -1477,20 +1617,36 @@ function renderSummarySlide(
           rankPlace: profile.places?.shard,
           valueColor: MC.text,
         }
-      : {
-          icon: ICONS_16.sword,
-          label: 'Öldürme',
-          value: formatInt(profile.kills),
-          rankPlace: profile.places?.kills,
-          valueColor: MC.text,
-        };
+      : profile.kills > 0
+        ? {
+            icon: ICONS_16.sword,
+            label: 'Öldürme',
+            value: formatInt(profile.kills),
+            rankPlace: profile.places?.kills,
+            valueColor: MC.text,
+          }
+        : {
+            icon: ICONS_16.grass,
+            label: 'Koyulan blok',
+            value: formatInt(profile.blocks_placed),
+            rankPlace: profile.places?.blocks_placed,
+            valueColor: MC.text,
+          };
 
   const rightHighlight = stats.bestRank
     ? {
         icon: ICONS_16.emerald,
         label: 'En iyi sıra',
-        value: `${stats.bestRank.label} #${formatInt(stats.bestRank.place)}`,
+        value: `${stats.bestRank.shortLabel} #${formatInt(stats.bestRank.place)}`,
         valueColor: stats.bestRank.place === 1 ? MC.gold : MC.text,
+        rightTag:
+          stats.bestRank.percentile != null && stats.bestRank.percentile <= 25
+            ? `%${formatDecimal(stats.bestRank.percentile, 1)}`
+            : undefined,
+        rightTagColor:
+          stats.bestRank.percentile != null && stats.bestRank.percentile <= 5
+            ? MC.green
+            : MC.textSecondary,
       }
     : {
         icon: ICONS_16.grass,
@@ -1523,6 +1679,8 @@ function renderSummarySlide(
     label: rightHighlight.label,
     value: rightHighlight.value,
     valueColor: rightHighlight.valueColor,
+    rightTag: rightHighlight.rightTag,
+    rightTagColor: rightHighlight.rightTagColor,
   });
 
   const footerLeft = profile.online

@@ -43,9 +43,13 @@ export interface TesmpPlayerProfile {
   shards?: number | null;
   bounty_minor?: number | null;
   bounty_count?: number | null;
+  hunts_count?: number;
   places?: TesmpPlayerPlaces;
   ranked_totals?: Partial<Record<keyof TesmpPlayerPlaces, number>>;
   team_member_count?: number | null;
+  team_kill_place?: number | null;
+  team_money_place?: number | null;
+  team_money_minor?: number | null;
   active_listings_count?: number;
   active_listings_value_minor?: number;
   active_orders_count?: number;

@@ -18,6 +18,8 @@ import {
   enrichProfileWithTesmpMe,
   fetchTesmpMeMarket,
   fetchTesmpMePlayer,
+  fetchTesmpMeTeam,
+  getTesmpMePlayerUrl,
 } from '../services/tesmpMe.js';
 import {
   WRAPPED_SLIDE_COUNT,
@@ -76,7 +78,7 @@ function buildWrappedComponents(
     new ButtonBuilder()
       .setLabel('tesmp.me')
       .setStyle(ButtonStyle.Link)
-      .setURL(`https://tesmp.me/oyuncu/${encodeURIComponent(playerName)}`)
+      .setURL(getTesmpMePlayerUrl(playerName))
   );
 
   return [tabRow1, tabRow2, navRow];
@@ -127,7 +129,16 @@ export const wrappedCommand: SlashCommand = {
         fetchTesmpMeMarket().catch(() => null),
       ]);
 
-      const profile = enrichProfileWithTesmpMe(rawProfile, meData, market);
+      const teamData = rawProfile.team
+        ? await fetchTesmpMeTeam(rawProfile.team).catch(() => null)
+        : null;
+
+      const profile = enrichProfileWithTesmpMe(
+        rawProfile,
+        meData,
+        market,
+        teamData
+      );
       const slides = await renderWrappedSlides(profile);
       const safeName = profile.name.replace(/[^a-zA-Z0-9_-]/g, '_');
 

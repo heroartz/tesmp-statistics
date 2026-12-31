@@ -17,6 +17,8 @@ import {
   enrichProfileWithTesmpMe,
   fetchTesmpMeMarket,
   fetchTesmpMePlayer,
+  fetchTesmpMeTeam,
+  getTesmpMePlayerUrl,
 } from '../services/tesmpMe.js';
 
 export const oyuncuCommand: SlashCommand = {
@@ -64,7 +66,16 @@ export const oyuncuCommand: SlashCommand = {
         fetchTesmpMeMarket().catch(() => null),
       ]);
 
-      const profile = enrichProfileWithTesmpMe(rawProfile, meData, market);
+      const teamData = rawProfile.team
+        ? await fetchTesmpMeTeam(rawProfile.team).catch(() => null)
+        : null;
+
+      const profile = enrichProfileWithTesmpMe(
+        rawProfile,
+        meData,
+        market,
+        teamData
+      );
 
       const imageBuffer = await renderPlayerCard(profile);
 
@@ -81,7 +92,7 @@ export const oyuncuCommand: SlashCommand = {
         new ButtonBuilder()
           .setLabel('tesmp.me Profili')
           .setStyle(ButtonStyle.Link)
-          .setURL(`https://tesmp.me/oyuncu/${encodeURIComponent(profile.name)}`)
+          .setURL(getTesmpMePlayerUrl(profile.name))
       );
 
       await interaction.editReply({

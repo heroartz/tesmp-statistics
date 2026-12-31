@@ -1,4 +1,12 @@
-import type { TesmpPlayerPlaces, TesmpPlayerProfile } from './tesmp.js';
+import {
+  normalizePlayerName,
+  type TesmpPlayerPlaces,
+  type TesmpPlayerProfile,
+} from './tesmp.js';
+
+export function getTesmpMePlayerUrl(name: string): string {
+  return `https://tesmp.me/@${encodeURIComponent(name)}`;
+}
 
 export type LeaderboardId =
   | 'money'
@@ -86,6 +94,7 @@ export interface TesmpMePlayerEnrichment {
     shard?: [number, number]; // [shards, rankPlace]
   };
   bounty?: TesmpMeBounty | null;
+  hunts?: unknown[];
 }
 
 export interface TesmpMeListing {
@@ -426,9 +435,11 @@ export async function fetchTesmpMeEconomy(): Promise<TesmpMeEconomyTotal[]> {
 export async function fetchTesmpMePlayer(
   name: string
 ): Promise<TesmpMePlayerEnrichment | null> {
+  const cleaned = normalizePlayerName(name);
+  if (!cleaned) return null;
   try {
     return await fetchJson<TesmpMePlayerEnrichment>(
-      `/api/players/${encodeURIComponent(name.trim())}`,
+      `/api/players/${encodeURIComponent(cleaned)}`,
       6_000
     );
   } catch {
@@ -437,19 +448,76 @@ export async function fetchTesmpMePlayer(
 }
 
 /**
- * Merges live tesmp.me wealth, bounty, global leaderboard places, team member count,
- * and optional live auction/order activity into a TesmpPlayerProfile.
+ * Merges live tesmp.me wealth, bounty, global leaderboard places, team standing,
+ * and live auction/order activity into a TesmpPlayerProfile.
  */
 export function enrichProfileWithTesmpMe(
   profile: TesmpPlayerProfile,
   meData: TesmpMePlayerEnrichment | null,
-  market?: TesmpMeMarketSnapshot | null
+  market?: TesmpMeMarketSnapshot | null,
+  teamData?: TesmpMeTeamResponse | null
 ): TesmpPlayerProfile {
+  const rawAny = profile as TesmpPlayerProfile & {
+    places?: Record<string, number>;
+    ranked?: Record<string, number>;
+  };
+
   const enriched: TesmpPlayerProfile = {
     ...profile,
-    places: { ...(profile.places ?? {}) },
-    ranked_totals: { ...(profile.ranked_totals ?? {}) },
+    places: {},
+    ranked_totals: {},
   };
+
+  const pickPositive = (...vals: Array<number | undefined>): number | undefined => {
+    for (const v of vals) {
+      if (typeof v === 'number' && v > 0) return v;
+    }
+    return undefined;
+  };
+
+  const rp = rawAny.places ?? {};
+  const rr = rawAny.ranked ?? {};
+  const gp = meData?.profile?.places ?? {};
+  const mp = meData?.places ?? {};
+  const gr = meData?.profile?.ranked ?? {};
+
+  const places: TesmpPlayerPlaces = {
+    playtime: pickPositive(gp['playtime'], rp['playtime'], mp['playtime_seconds']),
+    kills: pickPositive(gp['kills'], rp['kills'], mp['kills']),
+    deaths: pickPositive(gp['deaths'], rp['deaths'], mp['deaths']),
+    kdr: pickPositive(gp['kdr'], rp['kdr'], mp['kdr']),
+    blocks_broken: pickPositive(
+      gp['blocks-broken'],
+      rp['blocks-broken'],
+      mp['blocks_broken']
+    ),
+    blocks_placed: pickPositive(
+      gp['blocks-placed'],
+      rp['blocks-placed'],
+      mp['blocks_placed']
+    ),
+    mobs_killed: pickPositive(
+      gp['mobs-killed'],
+      rp['mobs-killed'],
+      mp['mobs_killed']
+    ),
+    money: pickPositive(meData?.wealth?.money?.[1]),
+    shard: pickPositive(meData?.wealth?.shard?.[1]),
+    bounty: pickPositive(mp['bounty']),
+  };
+
+  const rankedTotals: Partial<Record<keyof TesmpPlayerPlaces, number>> = {
+    playtime: pickPositive(gr['playtime'], rr['playtime']),
+    kills: pickPositive(gr['kills'], rr['kills']),
+    deaths: pickPositive(gr['deaths'], rr['deaths']),
+    kdr: pickPositive(gr['kdr'], rr['kdr']),
+    blocks_broken: pickPositive(gr['blocks-broken'], rr['blocks-broken']),
+    blocks_placed: pickPositive(gr['blocks-placed'], rr['blocks-placed']),
+    mobs_killed: pickPositive(gr['mobs-killed'], rr['mobs-killed']),
+  };
+
+  enriched.places = places;
+  enriched.ranked_totals = rankedTotals;
 
   if (meData) {
     if (
@@ -468,47 +536,23 @@ export function enrichProfileWithTesmpMe(
       enriched.bounty_minor = meData.bounty.amount;
       enriched.bounty_count = meData.bounty.count;
     }
-
+    if (Array.isArray(meData.hunts)) {
+      enriched.hunts_count = meData.hunts.length;
+    }
     if (meData.team?.members && meData.team.members.length > 0) {
       enriched.team_member_count = meData.team.members.length;
     }
+  }
 
-    const gp = meData.profile?.places ?? {};
-    const mp = meData.places ?? {};
-    const gr = meData.profile?.ranked ?? {};
-
-    const places: TesmpPlayerPlaces = { ...(enriched.places ?? {}) };
-    const rankedTotals: Partial<Record<keyof TesmpPlayerPlaces, number>> = {
-      ...(enriched.ranked_totals ?? {}),
-    };
-
-    const pickPositive = (a?: number, b?: number): number | undefined => {
-      if (typeof a === 'number' && a > 0) return a;
-      if (typeof b === 'number' && b > 0) return b;
-      return undefined;
-    };
-
-    places.playtime = pickPositive(gp['playtime'], mp['playtime_seconds']);
-    places.kills = pickPositive(gp['kills'], mp['kills']);
-    places.deaths = pickPositive(gp['deaths'], mp['deaths']);
-    places.kdr = pickPositive(gp['kdr'], mp['kdr']);
-    places.blocks_broken = pickPositive(gp['blocks-broken'], mp['blocks_broken']);
-    places.blocks_placed = pickPositive(gp['blocks-placed'], mp['blocks_placed']);
-    places.mobs_killed = pickPositive(gp['mobs-killed'], mp['mobs_killed']);
-    places.money = pickPositive(meData.wealth?.money?.[1]);
-    places.shard = pickPositive(meData.wealth?.shard?.[1]);
-    places.bounty = pickPositive(mp['bounty']);
-
-    rankedTotals.playtime = pickPositive(gr['playtime']);
-    rankedTotals.kills = pickPositive(gr['kills']);
-    rankedTotals.deaths = pickPositive(gr['deaths']);
-    rankedTotals.kdr = pickPositive(gr['kdr']);
-    rankedTotals.blocks_broken = pickPositive(gr['blocks-broken']);
-    rankedTotals.blocks_placed = pickPositive(gr['blocks-placed']);
-    rankedTotals.mobs_killed = pickPositive(gr['mobs-killed']);
-
-    enriched.places = places;
-    enriched.ranked_totals = rankedTotals;
+  if (teamData) {
+    if (teamData.standing) {
+      enriched.team_kill_place = teamData.standing.killPlace;
+      enriched.team_money_place = teamData.standing.moneyPlace;
+      enriched.team_money_minor = teamData.standing.money;
+      if (!enriched.team_member_count && teamData.standing.members > 0) {
+        enriched.team_member_count = teamData.standing.members;
+      }
+    }
   }
 
   if (market) {
